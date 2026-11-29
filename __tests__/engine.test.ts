@@ -147,6 +147,11 @@ describe('cross-source duplicates', () => {
       transactionDate: '2026-08-25T12:00:00.000Z',
     });
     expect(findCrossSourceDuplicate([manual], sms)?.id).toBe('m1');
+    const otherAccount = { ...manual, id: 'other-account', accountId: 'acc_other' };
+    expect(findCrossSourceDuplicate([otherAccount], sms)).toBeUndefined();
+    expect(findCrossSourceDuplicate([otherAccount, manual], sms)?.id).toBe('m1');
+    expect(findCrossSourceDuplicate([manual, { ...manual, id: 'ambiguous' }], sms)).toBeUndefined();
+    expect(findCrossSourceDuplicate([{ ...sms, id: 'second-bank-sms' }], sms)).toBeUndefined();
   });
 });
 

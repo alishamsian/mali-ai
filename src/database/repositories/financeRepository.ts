@@ -1,6 +1,7 @@
 import { LocalFinanceDb } from '../drivers/localDb';
 import type { FinanceSnapshot } from '../schema/snapshot';
 import { enqueueSync } from '../../services/sync/queue';
+import { isExpenseLike, isIncomeLike, isRefund, isTransferLike } from '../../engine/insights/analytics';
 import type {
   FinancialAccount,
   SyncQueueItem,
@@ -29,13 +30,13 @@ export class FinanceRepository {
     );
     const filtered = all.filter(tx => {
       if (params.type && params.type !== 'all') {
-        if (params.type === 'expense' && tx.direction !== 'out') {
+        if (params.type === 'expense' && !isExpenseLike(tx) && !isRefund(tx)) {
           return false;
         }
-        if (params.type === 'income' && tx.direction !== 'in') {
+        if (params.type === 'income' && !isIncomeLike(tx)) {
           return false;
         }
-        if (params.type === 'transfer' && tx.type !== 'transfer' && !tx.transferId) {
+        if (params.type === 'transfer' && !isTransferLike(tx)) {
           return false;
         }
       }

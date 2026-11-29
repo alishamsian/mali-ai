@@ -53,6 +53,7 @@ import type { CategoryId, Transaction } from '../../../types/finance';
 import type { RootStackParamList } from '../../../app/navigation/types';
 import { DaySummaryCard } from '../components/DaySummaryCard';
 import { useLedgerDay } from '../hooks/useLedgerDay';
+import { transactionsThrough } from '../../../engine/insights/monthPeriod';
 
 const FILTERS: DayFilter[] = ['all', 'income', 'expense', 'transfer', 'sms'];
 const SORTS: DaySort[] = ['time_desc', 'time_asc', 'amount_desc', 'amount_asc'];
@@ -66,7 +67,7 @@ export function DailyLedgerScreen() {
   const hydrated = useFinanceStore(s => s.hydrated);
   const updateSettings = useFinanceStore(s => s.updateSettings);
   const runSmsSync = useFinanceStore(s => s.runIncrementalSmsSync);
-  const { dayKey, today, now, selectDay, goToday, refreshDate } = useLedgerDay();
+  const { dayKey, today, now, selectDay, goToday, refreshDate } = useLedgerDay(snapshot.transactions);
   const hidden = snapshot.settings.hideBalances;
   const currency = snapshot.settings.displayCurrency ?? 'IRT';
   const isToday = dayKey === today;
@@ -180,17 +181,21 @@ export function DailyLedgerScreen() {
     veil: { backgroundColor: 'rgba(255,255,255,0.38)' },
   }));
 
+  const actualTransactions = useMemo(
+    () => transactionsThrough(snapshot.transactions, now),
+    [snapshot.transactions, now],
+  );
   const rawDayTx = useMemo(
-    () => transactionsForDay(snapshot.transactions, dayKey),
-    [snapshot.transactions, dayKey],
+    () => transactionsForDay(actualTransactions, dayKey),
+    [actualTransactions, dayKey],
   );
   const summary = useMemo(
-    () => summarizeDay(snapshot.transactions, dayKey),
-    [snapshot.transactions, dayKey],
+    () => summarizeDay(actualTransactions, dayKey),
+    [actualTransactions, dayKey],
   );
   const weekStrip = useMemo(
-    () => buildDayRangeSummaries(snapshot.transactions, dayKey, 3),
-    [snapshot.transactions, dayKey],
+    () => buildDayRangeSummaries(actualTransactions, dayKey, 3),
+    [actualTransactions, dayKey],
   );
   const monthlyNet = useMemo(
     () => monthToDateNet(snapshot.transactions, dayKey, snapshot.settings, now),
@@ -202,16 +207,17 @@ export function DailyLedgerScreen() {
         {
           transactions: snapshot.transactions,
           budgets: snapshot.budgets,
+          budgetCategories: snapshot.budgetCategories,
           settings: snapshot.settings,
         },
         dayKey,
         now,
       ),
-    [snapshot.transactions, snapshot.budgets, snapshot.settings, dayKey, now],
+    [snapshot.transactions, snapshot.budgets, snapshot.budgetCategories, snapshot.settings, dayKey, now],
   );
   const reviewCount = useMemo(
-    () => reviewCountForDay(snapshot.transactions, dayKey),
-    [snapshot.transactions, dayKey],
+    () => reviewCountForDay(actualTransactions, dayKey),
+    [actualTransactions, dayKey],
   );
   const filteredDay = useMemo(() => filterDayTransactions(rawDayTx, filter), [rawDayTx, filter]);
   const rows = useMemo(
@@ -232,8 +238,8 @@ export function DailyLedgerScreen() {
     [filteredDay, dayKey],
   );
   const trend = useMemo(
-    () => expenseSeries(snapshot.transactions, dayKey, 7),
-    [snapshot.transactions, dayKey],
+    () => expenseSeries(actualTransactions, dayKey, 7),
+    [actualTransactions, dayKey],
   );
   const trendLabels = useMemo(
     () => trend.map((_, i) => jalaliWeekdayShort(shiftDayKey(dayKey, i - 6))),
@@ -243,11 +249,11 @@ export function DailyLedgerScreen() {
     () =>
       dayInsightLine(
         summary,
-        summarizeDay(snapshot.transactions, shiftDayKey(dayKey, -1)),
+        summarizeDay(actualTransactions, shiftDayKey(dayKey, -1)),
         isToday,
-        isToday ? weekExpenseAverage(snapshot.transactions, dayKey) : null,
+        isToday ? weekExpenseAverage(actualTransactions, dayKey) : null,
       ),
-    [summary, snapshot.transactions, dayKey, isToday],
+    [summary, actualTransactions, dayKey, isToday],
   );
   let insightText: string | null = null;
   if (!hidden && insight) {

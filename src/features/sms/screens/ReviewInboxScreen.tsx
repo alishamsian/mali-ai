@@ -15,6 +15,9 @@ import { toPersianDigits } from '../../../utils/numbers/digits';
 import { jalaliDayKey, jalaliDayLabel, toTimeLabel } from '../../../utils/dates/jalali';
 import { hapticSuccess, hapticTap } from '../../../utils/haptics';
 import { selectReviewItems, useFinanceStore } from '../../../store/finance/store';
+import { appToast } from '../../../components/ui/AppAlert';
+import { findCrossSourceCandidates } from '../../../engine/duplicate/crossSource';
+import { canConfirmReviewInBatch, reviewNeedsAccountCheck } from '../review/reviewAccounts';
 import { useAppTheme } from '../../../theme/ThemeBridge';
 import { theme } from '../../../theme';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -57,17 +60,33 @@ export function ReviewInboxScreen({
   const recategorize = useFinanceStore(s => s.recategorizeTransaction);
   const update = useFinanceStore(s => s.updateTransaction);
   const remove = useFinanceStore(s => s.deleteTransaction);
-  const add = useFinanceStore(s => s.addTransaction);
+  const restoreDeleted = useFinanceStore(s => s.restoreDeletedTransactions);
   const dismiss = useFinanceStore(s => s.dismissUnknown);
+  const restoreUnknown = useFinanceStore(s => s.restoreUnknown);
+  const confirmBatch = useFinanceStore(s => s.confirmReviewBatch);
   const dict = t();
   const hidden = snapshot.settings.hideBalances;
   const { transactions, unknown } = useMemo(() => selectReviewItems(snapshot), [snapshot]);
+  const manualTransactions = useMemo(
+    () => snapshot.transactions.filter(tx => tx.source === 'manual'),
+    [snapshot.transactions],
+  );
   const accountName = useCallback(
-    (id: string) => snapshot.accounts.find(a => a.id === id)?.name ?? dict.banks.generic,
+    (id: string) => {
+      const account = snapshot.accounts.find(a => a.id === id);
+      if (!account) return dict.banks.generic;
+      return account.cardLast4 ? `${account.name} •••• ${toPersianDigits(account.cardLast4)}` : account.name;
+    },
     [snapshot.accounts, dict.banks.generic],
   );
 
   const [undo, setUndo] = useState<Undo | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const eligibleIds = useMemo(() => new Set(transactions
+    .filter(tx => canConfirmReviewInBatch(snapshot.accounts, tx))
+    .map(tx => tx.id)), [snapshot.accounts, transactions]);
+  const selectedCount = selectedIds.filter(id => eligibleIds.has(id)).length;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const offerUndo = useCallback((next: Undo) => {
     if (timer.current) {
@@ -124,21 +143,28 @@ export function ReviewInboxScreen({
   const onDelete = useCallback(
     (tx: Transaction) => {
       hapticTap();
-      remove(tx.id);
-      offerUndo({ label: dict.sms.deletedToast, restore: () => add(tx, { allowDuplicate: true }) });
+      const deleted = remove(tx.id);
+      if (deleted.length) {
+        offerUndo({
+          label: dict.sms.deletedToast,
+          restore: () => { if (!restoreDeleted(deleted)) appToast(dict.swipe.undoFailed); },
+        });
+      }
     },
-    [add, dict.sms.deletedToast, offerUndo, remove],
+    [dict.sms.deletedToast, dict.swipe.undoFailed, offerUndo, remove, restoreDeleted],
   );
 
-  const onConfirmAll = useCallback(() => {
-    const batch = [...transactions];
+  const onConfirmSelected = () => {
+    const batch = confirmBatch(selectedIds);
+    setSelectedIds([]);
+    setSelecting(false);
+    if (!batch.count) return;
     hapticSuccess();
-    batch.forEach(tx => confirm(tx.id));
     offerUndo({
-      label: interpolate(dict.sms.allConfirmedToast, { n: toPersianDigits(batch.length) }),
-      restore: restoreReview(batch),
+      label: interpolate(dict.sms.allConfirmedToast, { n: toPersianDigits(batch.count) }),
+      restore: () => { if (!batch.undo()) appToast(dict.swipe.undoFailed); },
     });
-  }, [confirm, dict.sms.allConfirmedToast, offerUndo, restoreReview, transactions]);
+  };
 
   const seedForDev = useCallback(() => {
     const recent = [...snapshot.transactions]
@@ -202,13 +228,23 @@ export function ReviewInboxScreen({
                 {u.sanitizedMessage}
               </AppText>
             ) : null}
-            <PressScale onPress={() => dismiss(u.id)} style={styles.alignStart}>
-              <GlassPanel strong radius={14} style={styles.smallBtn}>
-                <AppText style={[styles.smallBtnText, { color: colors.text }]}>
-                  {dict.sms.ignore}
-                </AppText>
-              </GlassPanel>
-            </PressScale>
+            <View style={styles.actions}>
+              <PressScale accessibilityRole="button" onPress={() =>
+                navigation.navigate('AddTransaction', { mode: 'expense', dayKey: jalaliDayKey(u.receivedAt) })
+              }>
+                <GlassPanel strong radius={14} style={styles.smallBtn}>
+                  <AppText style={[styles.smallBtnText, { color: colors.text }]}>{dict.sms.recordUnknownManually}</AppText>
+                </GlassPanel>
+              </PressScale>
+              <PressScale accessibilityRole="button" onPress={() => {
+                dismiss(u.id);
+                offerUndo({ label: dict.sms.ignoredToast, restore: () => restoreUnknown(u) });
+              }}>
+                <GlassPanel strong radius={14} style={styles.smallBtn}>
+                  <AppText style={[styles.smallBtnText, { color: colors.text }]}>{dict.sms.ignore}</AppText>
+                </GlassPanel>
+              </PressScale>
+            </View>
           </GlassPanel>
         );
       }
@@ -219,7 +255,12 @@ export function ReviewInboxScreen({
       const chips = income
         ? []
         : [tx.categoryId, ...QUICK_CATEGORIES.filter(c => c !== tx.categoryId)].slice(0, 3);
-      const pct = Math.round((tx.confidence ?? 0) * 100);
+      const needsAccountCheck = reviewNeedsAccountCheck(snapshot.accounts, tx);
+      const reason = needsAccountCheck ? dict.sms.reviewAccount
+        : tx.type === 'unknown' || tx.confidence < 0.6 ? dict.sms.reviewDetails
+        : dict.sms.reviewFormat;
+      const similar = findCrossSourceCandidates(manualTransactions, tx)[0];
+      const checked = selectedIds.includes(tx.id);
       return (
         <GlassPanel radius={26} style={styles.card}>
           <View style={styles.head}>
@@ -240,6 +281,29 @@ export function ReviewInboxScreen({
               {money(tx.amountRial)}
             </AppText>
           </View>
+          <AppText style={[styles.meta, { color: colors.textSecondary }]}>{reason}</AppText>
+          {selecting && eligibleIds.has(tx.id) ? (
+            <PressScale
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked }}
+              accessibilityLabel={interpolate(dict.sms.selectItem, { name: tx.merchant ?? dict.categories[tx.categoryId] })}
+              onPress={() => setSelectedIds(previous =>
+                previous.includes(tx.id) ? previous.filter(id => id !== tx.id) : [...previous, tx.id])}>
+              <AppText style={[styles.meta, { color: colors.text }]}>
+                {checked ? dict.sms.itemSelected : dict.sms.selectForBatch}
+              </AppText>
+            </PressScale>
+          ) : null}
+          {similar ? (
+            <PressScale accessibilityRole="button" onPress={() => navigation.navigate('TransactionDetails', { id: similar.id })}>
+              <AppText style={[styles.meta, { color: colors.text }]}>
+                {interpolate(dict.sms.similarEntry, { date: jalaliDayLabel(jalaliDayKey(similar.transactionDate)) })}
+              </AppText>
+            </PressScale>
+          ) : null}
+          <PressScale accessibilityRole="button" onPress={() => navigation.navigate('TransactionDetails', { id: tx.id })}>
+            <AppText style={[styles.meta, { color: colors.text }]}>{dict.sms.inspectReview}</AppText>
+          </PressScale>
 
           {chips.length ? (
             <View style={styles.chips}>
@@ -298,15 +362,11 @@ export function ReviewInboxScreen({
               </GlassPanel>
             </PressScale>
           </View>
-          {pct > 0 ? (
-            <AppText style={[styles.confidence, { color: colors.textMuted }]}>
-              {dict.sms.suggested} · {toPersianDigits(pct)}٪
-            </AppText>
-          ) : null}
         </GlassPanel>
       );
     },
-    [accountName, colors, dict, dismiss, money, navigation, onConfirm, onDelete],
+    [accountName, colors, dict, dismiss, eligibleIds, manualTransactions, money, navigation,
+      offerUndo, onConfirm, onDelete, restoreUnknown, selectedIds, selecting, snapshot.accounts],
   );
 
   return (
@@ -336,13 +396,24 @@ export function ReviewInboxScreen({
                 {dict.sms.reviewHint}
               </AppText>
             </View>
-            {transactions.length > 1 ? (
-              <PressScale onPress={onConfirmAll}>
+            {eligibleIds.size > 1 || selecting ? (
+              <PressScale
+                accessibilityRole="button"
+                disabled={selecting && selectedCount === 0}
+                onPress={selecting ? onConfirmSelected : () => setSelecting(true)}>
                 <View style={[styles.allBtn, { backgroundColor: colors.primary }]}>
                   <AppText style={[styles.confirmText, { color: colors.onPrimary }]}>
-                    {dict.sms.confirmAll}
+                    {selecting ? interpolate(dict.sms.confirmSelected, { n: toPersianDigits(selectedCount) }) : dict.sms.chooseReviewItems}
                   </AppText>
                 </View>
+              </PressScale>
+            ) : null}
+            {selecting ? (
+              <PressScale accessibilityRole="button" onPress={() => {
+                setSelecting(false);
+                setSelectedIds([]);
+              }}>
+                <AppText style={[styles.meta, { color: colors.text }]}>{dict.common.cancel}</AppText>
               </PressScale>
             ) : null}
           </GlassPanel>
@@ -430,11 +501,10 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginBottom: 12,
     padding: 14,
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
+    alignItems: 'stretch',
     gap: 12,
   },
-  summaryText: { flex: 1, alignItems: 'flex-end', gap: 2 },
+  summaryText: { alignItems: 'flex-end', gap: 2 },
   allBtn: {
     height: 44,
     paddingHorizontal: 16,
@@ -470,10 +540,8 @@ const styles = StyleSheet.create({
   },
   confirmText: { fontSize: 14, fontFamily: theme.typography.fontFamily.bold },
   iconBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  confidence: { ...rtl, fontSize: 11, marginTop: -4 },
   smallBtn: { height: 44, paddingHorizontal: 16, justifyContent: 'center' },
   smallBtnText: { fontSize: 13, fontFamily: theme.typography.fontFamily.semibold },
-  alignStart: { alignSelf: 'flex-end' },
   alignCenter: { alignSelf: 'center', marginTop: 12 },
   emptyWrap: { flex: 1, paddingHorizontal: 16, paddingTop: 40 },
   toastWrap: { position: 'absolute', left: 16, right: 16 },

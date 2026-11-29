@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -15,6 +15,7 @@ import { useAppTheme } from '../../../theme/ThemeBridge';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import type { RootStackParamList } from '../../../app/navigation/types';
+import { startManually } from '../lib/startManually';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'QuickSetup'>;
 type Unit = 'IRT' | 'IRR';
@@ -40,7 +41,6 @@ export function QuickSetupScreen({ navigation }: Props) {
       store.updateProfile({ displayName: name.trim() });
     }
     store.updateSettings({ financialMonthStartDay: startDay, displayCurrency: unit });
-    navigation.replace('SmsSetup');
   };
 
   const styles = useThemedStyles((c, th) => ({
@@ -87,6 +87,8 @@ export function QuickSetupScreen({ navigation }: Props) {
     },
     days: { flexDirection: 'row-reverse', gap: 8, paddingVertical: 2 },
     spacer: { flex: 1, minHeight: 12 },
+    secondary: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+    action: { fontFamily: th.typography.fontFamily.semibold, color: c.text, textAlign: 'center' },
   }));
 
   return (
@@ -152,7 +154,23 @@ export function QuickSetupScreen({ navigation }: Props) {
         </Animated.View>
 
         <View style={styles.spacer} />
-        <PrimaryButton label={dict.continue} onPress={save} />
+        <PrimaryButton label={dict.start} onPress={() => {
+          save();
+          navigation.replace('SmsSetup');
+        }} />
+        <Pressable style={styles.secondary} accessibilityRole="button" onPress={() => {
+          save();
+          startManually(navigation);
+        }}>
+          <AppText style={styles.action}>{dict.startManually}</AppText>
+        </Pressable>
+        <Pressable style={styles.secondary} accessibilityRole="button" onPress={() => {
+          save();
+          useFinanceStore.getState().completeOnboarding();
+          navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
+        }}>
+          <AppText style={[styles.kicker, { textAlign: 'center' }]}>{dict.tryExample}</AppText>
+        </Pressable>
       </ScrollView>
     </NightCanvas>
   );

@@ -1,6 +1,6 @@
 import { SwipeTxRow } from '../../../components/lists/SwipeTxRow';
 import React, { useCallback, useMemo, useState } from 'react';
-import { RefreshControl, Share, TextInput, View } from 'react-native';
+import { RefreshControl, TextInput, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Search, SlidersHorizontal } from 'lucide-react-native';
@@ -21,9 +21,11 @@ import {
 } from '../components/TransactionFilterSheet';
 import { t } from '../../../i18n';
 import { useFinanceStore } from '../../../store/finance/store';
-import { isSameDay, startOfJalaliMonth, addJalaliMonths } from '../../../utils/dates/jalali';
-import { transactionsToCsv } from '../../../engine/insights/pro';
-import { hapticSuccess } from '../../../utils/haptics';
+import { isSameDay } from '../../../utils/dates/jalali';
+import { financialMonthTransactions } from '../../../engine/insights/monthPeriod';
+import { useReportingDate } from '../../../hooks/useReportingDate';
+import { exportTransactionCsv } from '../../../services/exports/exportTransactionCsv';
+import { isExpenseLike, isIncomeLike, isRefund, isTransferLike } from '../../../engine/insights/analytics';
 import { tomanToRial } from '../../../utils/currency/money';
 import { parseIntegerAmount, toEnglishDigits } from '../../../utils/numbers/digits';
 import { useAppTheme } from '../../../theme/ThemeBridge';
@@ -121,6 +123,8 @@ export function TransactionsScreen({
     },
   }));
   const snapshot = useFinanceStore(s => s.snapshot);
+  const { transactions, settings } = snapshot;
+  const now = useReportingDate(transactions);
   const runIncrementalSmsSync = useFinanceStore(s => s.runIncrementalSmsSync);
   const smsSyncStatus = useFinanceStore(s => s.smsSync.status);
   const [refreshing, setRefreshing] = useState(false);
@@ -142,30 +146,16 @@ export function TransactionsScreen({
   }, [runIncrementalSmsSync]);
 
   const data = useMemo(() => {
-    const thisStart = startOfJalaliMonth().getTime();
-    const lastStart = startOfJalaliMonth(addJalaliMonths(new Date().toISOString(), -1)).getTime();
     const minRial = parseIntegerAmount(toEnglishDigits(minToman));
     const maxRial = parseIntegerAmount(toEnglishDigits(maxToman));
-    return snapshot.transactions
+    const inPeriod = period === 'allTime'
+      ? transactions
+      : financialMonthTransactions({ transactions, settings }, period === 'thisMonth' ? 0 : -1, now);
+    return inPeriod
       .filter(tx => {
-        if (filter === 'expense') {
-          if (!(tx.direction === 'out' && tx.type !== 'transfer' && !tx.debtId)) {
-            return false;
-          }
-        } else if (filter === 'income') {
-          if (!(tx.direction === 'in' && tx.type !== 'transfer' && !tx.debtId)) {
-            return false;
-          }
-        } else if (filter === 'transfer') {
-          if (!(tx.type === 'transfer' || Boolean(tx.transferId))) {
-            return false;
-          }
-        }
-        const tms = Date.parse(tx.transactionDate);
-        if (period === 'thisMonth' && tms < thisStart) {
-          return false;
-        }
-        if (period === 'lastMonth' && (tms < lastStart || tms >= thisStart)) {
+        if ((filter === 'expense' && !isExpenseLike(tx) && !isRefund(tx)) ||
+          (filter === 'income' && !isIncomeLike(tx)) ||
+          (filter === 'transfer' && !isTransferLike(tx))) {
           return false;
         }
         if (accountId !== 'all' && tx.accountId !== accountId) {
@@ -197,7 +187,7 @@ export function TransactionsScreen({
           numeric: true,
         });
       });
-  }, [snapshot.transactions, q, filter, period, accountId, categoryId, minToman, maxToman]);
+  }, [transactions, settings, now, q, filter, period, accountId, categoryId, minToman, maxToman]);
 
   const sections = useMemo((): TxSection[] => {
     const out: TxSection[] = [];
@@ -272,13 +262,9 @@ export function TransactionsScreen({
             onBack={embedded ? undefined : () => navigation.goBack()}
             right={
               <PressScale
-                onPress={() => {
-                  hapticSuccess();
-                  void Share.share({
-                    message: transactionsToCsv(snapshot.transactions),
-                    title: dict.insights.exportCsv,
-                  });
-                }}>
+                onPress={() => void exportTransactionCsv(data, snapshot.accounts)}
+                accessibilityRole="button"
+                accessibilityLabel={dict.csv.filteredExport}>
                 <AppText variant="caption" style={{ color: colors.primary }}>
                   CSV
                 </AppText>

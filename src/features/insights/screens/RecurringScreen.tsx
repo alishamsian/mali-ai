@@ -131,7 +131,7 @@ export function RecurringScreen({ embedded = false }: { embedded?: boolean } = {
           <GlassCard key={item.id}>
             <AppText>{item.merchant}</AppText>
             <AppText variant="caption">
-              {formatTomanLabel(item.amountRial)} · {dict.bills[item.frequency]} · {toJalaliLabel(item.nextExpectedDate)}
+              {snapshot.settings.hideBalances ? '••••' : formatTomanLabel(item.amountRial)} · {dict.bills[item.frequency]} · {toJalaliLabel(item.nextExpectedDate)}
             </AppText>
             <Pressable onPress={() => remove(item.id)} style={{ marginTop: 8 }}>
               <AppText variant="caption">{dict.transactions.delete}</AppText>
@@ -153,7 +153,7 @@ export function RecurringScreen({ embedded = false }: { embedded?: boolean } = {
             <GlassCard key={item.id}>
               <AppText>{item.merchant}</AppText>
               <AppText variant="caption">
-                {formatTomanLabel(item.amountRial)} ·{' '}
+                {snapshot.settings.hideBalances ? '••••' : formatTomanLabel(item.amountRial)} ·{' '}
                 {interpolate(dict.insights.dueIn, {
                   n: Math.max(
                     0,

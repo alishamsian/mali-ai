@@ -64,3 +64,25 @@ describe('LocalFinanceDb.save', () => {
     expect(serialized).not.toContain(base);
   });
 });
+
+it('preserves a restart-safe restore point when the next replacement cannot be saved', () => {
+  const storage = new MemoryStorage();
+  const db = new LocalFinanceDb(storage);
+  const first = { ...emptySnapshot(), profile: { ...emptySnapshot().profile, displayName: 'first' } };
+  const second = { ...first, profile: { ...first.profile, displayName: 'second' } };
+  const third = { ...first, profile: { ...first.profile, displayName: 'third' } };
+  db.save(first);
+  db.replaceWithRestorePoint(second);
+
+  const originalSet = storage.set.bind(storage);
+  const failure = jest.spyOn(storage, 'set').mockImplementation((key, value) => {
+    if (key === 'mali.finance.v1') throw new Error('disk full');
+    originalSet(key, value);
+  });
+  expect(() => db.replaceWithRestorePoint(third)).toThrow('disk full');
+  failure.mockRestore();
+
+  const reopened = new LocalFinanceDb(storage);
+  expect(reopened.load().profile.displayName).toBe('second');
+  expect(reopened.readRestorePoint()?.profile.displayName).toBe('first');
+});

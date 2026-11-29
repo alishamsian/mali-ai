@@ -2,12 +2,13 @@ import React from 'react';
 import { emptySnapshot } from '../../../database/schema/snapshot';
 import { applyGuestPreview } from '../../../database/seed/guestPreview';
 import * as AppAlert from '../../../components/ui/AppAlert';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AddTransactionScreen } from './AddTransactionScreen';
 import { useFinanceStore } from '../../../store/finance/store';
 import { fa } from '../../../i18n/fa';
 import type { FinancialAccount, Transaction } from '../../../types/finance';
+import { setDisplayCurrencyPreference } from '../../../utils/currency/money';
 
 const metrics = {
   frame: { x: 0, y: 0, width: 390, height: 844 },
@@ -20,10 +21,10 @@ const route = { key: 'add', name: 'AddTransaction', params: { mode: 'expense' } 
 const state = () => useFinanceStore.getState();
 const manualTxs = () => state().snapshot.transactions.filter(t => t.source === 'manual');
 
-function renderScreen() {
+function renderScreen(params?: { editTransferId: string }) {
   return render(
     <SafeAreaProvider initialMetrics={metrics}>
-      <AddTransactionScreen navigation={navigation} route={route} />
+      <AddTransactionScreen navigation={navigation} route={params ? { key: 'edit', name: 'AddTransaction', params } : route} />
     </SafeAreaProvider>,
   );
 }
@@ -57,6 +58,48 @@ beforeAll(async () => {
 });
 
 describe('AddTransactionScreen', () => {
+  it('keeps the Toman keypad, save label and receipt consistent in Rial display mode', () => {
+    setDisplayCurrencyPreference('IRR');
+    try {
+      renderScreen();
+      typeAmount(['۱', '۲', '۳', '۴']);
+      expect(screen.getByText('۱,۲۳۴')).toBeTruthy();
+      expect(screen.getByText(`${fa.add.saveExpense} · ۱,۲۳۴ تومان`)).toBeTruthy();
+      pressSave();
+      expect(manualTxs()[0].amountRial).toBe(12_340);
+      expect(screen.getByText(/۱,۲۳۴ تومان ·/)).toBeTruthy();
+      fireEvent.press(screen.getByText(fa.add.undo));
+    } finally {
+      setDisplayCurrencyPreference('IRT');
+    }
+  });
+
+  it('preserves the minus sign on an overdrawn balance preview', () => {
+    const previous = state().snapshot;
+    useFinanceStore.setState({ snapshot: { ...previous, accounts: [{ ...wallet, balanceRial: 0 }] } });
+    try {
+      renderScreen();
+      typeAmount(['۱', '۰۰۰']);
+      expect(screen.getByText(/−۱,۰۰۰/)).toBeTruthy();
+    } finally {
+      cleanup();
+      useFinanceStore.setState({ snapshot: previous });
+    }
+  });
+
+  it('saves a morning entry at the actual time so it immediately enters reports', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-11-02T09:00:00+03:30'));
+    try {
+      renderScreen();
+      typeAmount(['۱', '۲', '۳', '۴']);
+      pressSave();
+      expect(Date.parse(manualTxs()[0].transactionDate)).toBe(Date.now());
+      fireEvent.press(screen.getByText(fa.add.undo));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('saves an expense typed on the keypad, and undo removes it', () => {
     renderScreen();
     const before = manualTxs().length;
@@ -140,6 +183,67 @@ test('first real expense leaves the demo and creates a persistent real wallet', 
     expect(snap.accounts.some(a => a.id === snap.transactions[0].accountId)).toBe(true);
     expect(snap.accounts.some(a => a.id.startsWith('guest_'))).toBe(false);
   } finally {
+    cleanup();
+    useFinanceStore.setState({ snapshot: before });
+  }
+});
+
+test('the add form saves both sides of a transfer and its undo removes both', () => {
+  const before = state().snapshot;
+  const destination = { ...wallet, id: 'destination', name: 'حساب مقصد', balanceRial: 500_000 };
+  useFinanceStore.setState({
+    snapshot: { ...emptySnapshot(), accounts: [wallet, destination] },
+  });
+  try {
+    renderScreen();
+    fireEvent.press(screen.getByRole('tab', { name: fa.add.transfer }));
+    typeAmount(['۱', '۰۰۰']);
+    fireEvent.press(screen.getByText(new RegExp(fa.add.saveTransfer)));
+    expect(screen.getByText(fa.add.saved)).toBeTruthy();
+    expect(state().snapshot.transactions).toHaveLength(2);
+    expect(state().snapshot.transfers).toMatchObject([
+      { sourceAccountId: wallet.id, destinationAccountId: destination.id, amountRial: 10_000 },
+    ]);
+
+    fireEvent.press(screen.getByText(fa.add.undo));
+    expect(state().snapshot.transactions).toHaveLength(0);
+    expect(state().snapshot.accounts.map(a => a.balanceRial)).toEqual([wallet.balanceRial, destination.balanceRial]);
+  } finally {
+    cleanup();
+    useFinanceStore.setState({ snapshot: before });
+  }
+});
+
+test('editing a transfer uses the same accounts, preserves its time and changes both amounts', () => {
+  const before = state().snapshot;
+  const destination = { ...wallet, id: 'destination', name: 'حساب مقصد' };
+  useFinanceStore.setState({
+    snapshot: { ...emptySnapshot(), accounts: [wallet, destination] },
+  });
+  const transactionDate = '2026-10-04T03:30:00.000Z';
+  try {
+    state().saveManualTransfer({
+      sourceAccountId: wallet.id,
+      destinationAccountId: destination.id,
+      amountRial: 10_000,
+      transactionDate,
+    });
+    const old = state().snapshot.transfers[0];
+    renderScreen({ editTransferId: old.id });
+    expect(screen.getByText(fa.add.editTransfer)).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: fa.add.expense })).toBeNull();
+    typeAmount(['۲']);
+    fireEvent.press(screen.getByText(new RegExp(fa.add.saveTransferEdit)));
+    expect(state().snapshot.transfers[0]).toMatchObject({
+      id: old.id,
+      sourceAccountId: wallet.id,
+      destinationAccountId: destination.id,
+      amountRial: 100_020,
+      date: transactionDate,
+    });
+    expect(state().snapshot.transactions.map(tx => tx.amountRial)).toEqual([100_020, 100_020]);
+  } finally {
+    cleanup();
     useFinanceStore.setState({ snapshot: before });
   }
 });

@@ -3,8 +3,8 @@ import { StyleSheet, View, type StyleProp, type ViewProps, type ViewStyle } from
 import { useAppTheme } from '../../theme/ThemeBridge';
 
 /**
- * Frosted panel for the glass daylight look. `strong` is the brighter chip/tile
- * level used on top of a panel. In the dark theme it falls back to the solid surfaces.
+ * A card: opaque white with a soft shadow in daylight («لاجورد»), solid surfaces in the
+ * dark theme. `strong` marks the emphasised level (same white in daylight).
  */
 export function GlassPanel({
   strong = false,
@@ -23,7 +23,9 @@ export function GlassPanel({
           borderRadius: radius,
           backgroundColor: strong ? colors.glassStrong : colors.glass,
           borderColor: colors.glassBorder,
-          shadowOpacity: light ? (strong ? 0.07 : 0.08) : 0,
+          shadowOpacity: light ? 0.06 : 0,
+          // Opaque white in daylight, so Android's elevation shadow is safe there.
+          elevation: light ? 2 : 0,
         },
         style,
       ]}
@@ -37,8 +39,8 @@ export function GlassPanel({
 const styles = StyleSheet.create({
   base: {
     borderWidth: 1,
-    shadowColor: '#28405A',
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
+    shadowColor: '#101840',
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 4 },
   },
 });

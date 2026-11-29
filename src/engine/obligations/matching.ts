@@ -74,6 +74,7 @@ export function suggestDueMatches(
   const candidates = input.transactions.filter(
     tx =>
       !linked.has(tx.id) &&
+      !tx.balanceReconciliation &&
       tx.type !== 'transfer' &&
       !tx.transferId &&
       (tx.direction === 'in' || tx.direction === 'out') &&

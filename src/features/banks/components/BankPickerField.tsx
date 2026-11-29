@@ -7,6 +7,7 @@ import { BANK_CATEGORY_LABELS } from '../catalog';
 import { resolveBankName } from '../names';
 import { getBanksByCategory } from '../../sms/registry/banks';
 import { t } from '../../../i18n';
+import { hasDedicatedSmsParser } from '../../sms/pipeline/run';
 
 export function BankPickerField({
   selectedId,
@@ -14,14 +15,17 @@ export function BankPickerField({
   verifiedByBankId,
   placeholder,
   searchPlaceholder,
+  showSmsCoverage = false,
 }: {
   selectedId?: string | null;
   onSelect: (bankId: string) => void;
   verifiedByBankId?: Record<string, string | undefined>;
   placeholder?: string;
   searchPlaceholder?: string;
+  showSmsCoverage?: boolean;
 }) {
   const dict = t();
+  const { dedicatedCoverage, generalCoverage } = dict.sms;
 
   const sections = useMemo<PickerSection[]>(() => {
     return getBanksByCategory().map(group => ({
@@ -30,12 +34,15 @@ export function BankPickerField({
       items: group.banks.map(bank => ({
         id: bank.id,
         label: resolveBankName(bank.id),
-        subtitle: verifiedByBankId?.[bank.id],
+        subtitle: [
+          verifiedByBankId?.[bank.id],
+          showSmsCoverage ? hasDedicatedSmsParser(bank.id) ? dedicatedCoverage : generalCoverage : undefined,
+        ].filter(Boolean).join(' · ') || undefined,
         leading: <BankEmblem bankId={bank.id} size={38} />,
         keywords: `${bank.nameFa} ${bank.id}`,
       })),
     }));
-  }, [verifiedByBankId]);
+  }, [dedicatedCoverage, generalCoverage, showSmsCoverage, verifiedByBankId]);
 
   const verified = selectedId ? verifiedByBankId?.[selectedId] : undefined;
 

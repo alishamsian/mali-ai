@@ -1,4 +1,5 @@
 import React, { useDeferredValue, useMemo, useState } from 'react';
+import { parseSearchQuery } from '../../../engine/search/parseQuery';
 import { FlatList, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Search } from 'lucide-react-native';
@@ -43,13 +44,24 @@ export function SearchScreen({ navigation }: Props) {
   const [kind, setKind] = useState<Kind>('all');
   const deferred = useDeferredValue(query);
 
-  const { rows, total, count } = useMemo(() => {
-    const q = fold(deferred);
+  const { rows, total, count, chips } = useMemo(() => {
+    // «کافه ماه قبل بیشتر از ۲۰۰ هزار»: amount and date words become filters.
+    const parsed = parseSearchQuery(deferred);
+    const q = fold(parsed.text);
     const matchKind = (tx: Transaction) =>
       kind === 'all' ? true : kind === 'expense' ? isExpenseLike(tx) : isIncomeLike(tx);
     const matches = transactions
       .filter(tx => {
         if (!matchKind(tx)) {
+          return false;
+        }
+        const at = Date.parse(tx.transactionDate);
+        if (
+          (parsed.minRial != null && tx.amountRial < parsed.minRial) ||
+          (parsed.maxRial != null && tx.amountRial > parsed.maxRial) ||
+          (parsed.fromMs != null && at < parsed.fromMs) ||
+          (parsed.toMs != null && at >= parsed.toMs)
+        ) {
           return false;
         }
         if (!q) {
@@ -75,6 +87,7 @@ export function SearchScreen({ navigation }: Props) {
       rows: matches.slice(0, LIMIT),
       total: matches.reduce((sum, tx) => sum + tx.amountRial, 0),
       count: matches.length,
+      chips: parsed.chips,
     };
   }, [deferred, kind, transactions, dict.categories]);
 
@@ -94,6 +107,14 @@ export function SearchScreen({ navigation }: Props) {
     },
     input: { flex: 1, color: c.text, fontSize: 15, fontFamily: th.typography.fontFamily.regular },
     chips: { flexDirection: 'row-reverse', gap: 8 },
+    understood: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6 },
+    understoodChip: {
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+      backgroundColor: c.text,
+    },
+    understoodText: { color: c.background, fontSize: 12 },
     summary: { flexDirection: 'row-reverse', justifyContent: 'space-between' },
     muted: { color: c.textMuted, fontSize: 12 },
     list: { paddingHorizontal: th.spacing.lg, paddingBottom: insets.bottom + 24 },
@@ -127,6 +148,15 @@ export function SearchScreen({ navigation }: Props) {
             />
           ))}
         </View>
+        {chips.length ? (
+          <View style={styles.understood}>
+            {chips.map(chip => (
+              <View key={chip} style={styles.understoodChip}>
+                <AppText style={styles.understoodText}>{toPersianDigits(chip)}</AppText>
+              </View>
+            ))}
+          </View>
+        ) : null}
         {count > 0 ? (
           <View style={styles.summary}>
             <AppText style={styles.muted}>

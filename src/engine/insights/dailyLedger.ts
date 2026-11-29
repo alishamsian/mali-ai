@@ -1,13 +1,13 @@
-import type { CategoryId, Transaction, TransactionSource, UserSettings } from '../../types/finance';
+import type { CategoryId, Transaction, TransactionSource } from '../../types/finance';
 import {
   isoForJalaliDayKey,
   jalaliDayKey,
   shiftJalaliDayKey,
   todayJalaliKey,
 } from '../../utils/dates/jalali';
-import { isExpenseLike, isIncomeLike, isRefund, monthlyTotals } from './analytics';
-import { currentMonthWindow } from './monthPeriod';
-import { currentMonthlyLimitRial } from './safeToSpend';
+import { expenseDeltaRial, isExpenseLike, isIncomeLike, isRefund, isTransferLike, netExpenseRial } from './analytics';
+import { currentMonthWindow, transactionsInPeriod, type FinancialMonthSettings } from './monthPeriod';
+import { averageRemainingBudgetRial, currentMonthlyLimitRial } from './safeToSpend';
 import type { FinanceSnapshot } from '../../database/schema/snapshot';
 import { formatTomanLabel, type DisplayCurrency } from '../../utils/currency/money';
 import { interpolate } from '../../i18n';
@@ -60,10 +60,6 @@ export function shiftDayKey(key: string, delta: number): string {
 
 export function isoAtLocalNoon(key: string): string {
   return isoForJalaliDayKey(key);
-}
-
-function isTransferLike(tx: Transaction): boolean {
-  return tx.direction === 'internal' || Boolean(tx.transferId);
 }
 
 /** Day index per transactions array; the store replaces the array on every change, so it never goes stale. */
@@ -139,7 +135,9 @@ export function summarizeDay(transactions: Transaction[], key: string): DaySumma
   const sources: Partial<Record<TransactionSource, number>> = {};
 
   for (const tx of dayTx) {
-    sources[tx.source] = (sources[tx.source] ?? 0) + tx.amountRial;
+    if (!tx.manualTransferId || !countedTransfers.has(tx.manualTransferId)) {
+      sources[tx.source] = (sources[tx.source] ?? 0) + tx.amountRial;
+    }
     if (isIncomeLike(tx)) {
       incomeRial += tx.amountRial;
       incomeCount += 1;
@@ -150,7 +148,7 @@ export function summarizeDay(transactions: Transaction[], key: string): DaySumma
       a.incomeRial += tx.amountRial;
       accMap.set(tx.accountId, a);
     } else if (isExpenseLike(tx) || isRefund(tx)) {
-      const amount = isRefund(tx) ? -tx.amountRial : tx.amountRial;
+      const amount = expenseDeltaRial(tx);
       expenseRial += amount;
       if (isRefund(tx)) {
         refundRial += tx.amountRial;
@@ -219,31 +217,25 @@ export function weekExpenseAverage(transactions: Transaction[], throughKey: stri
   return sum / 7;
 }
 
-type FinancialSettings = Pick<Partial<UserSettings>, 'calendar' | 'financialMonthStartDay'>;
-
 function financialTransactionsThroughDay(
   transactions: Transaction[],
   key: string,
-  settings: FinancialSettings,
+  settings: FinancialMonthSettings,
   now: Date,
 ): { transactions: Transaction[]; daysLeft: number } {
   const day = new Date(isoForJalaliDayKey(key));
   const window = currentMonthWindow(settings, day);
-  const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
-  const start = window.start.getTime();
+  const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
   return {
-    transactions: transactions.filter(tx => {
-      const at = Date.parse(tx.transactionDate);
-      return at >= start && at < end && at <= now.getTime();
-    }),
-    daysLeft: Math.max(1, window.daysInMonth - window.day + 1),
+    transactions: transactionsInPeriod(transactions, window.start, end, now),
+    daysLeft: window.daysInMonth - window.day + 1,
   };
 }
 
 export function monthToDateNet(
   transactions: Transaction[],
   throughKey: string,
-  settings: FinancialSettings = {},
+  settings: FinancialMonthSettings = {},
   now = new Date(),
 ): number {
   // Cash flow: a refund is money received, but never income.
@@ -252,12 +244,10 @@ export function monthToDateNet(
     throughKey,
     settings,
     now,
-  ).transactions.reduce((net, tx) => {
-    if (isIncomeLike(tx) || isRefund(tx)) {
-      return net + tx.amountRial;
-    }
-    return isExpenseLike(tx) ? net - tx.amountRial : net;
-  }, 0);
+  ).transactions.reduce(
+    (net, tx) => net + (isIncomeLike(tx) ? tx.amountRial : -expenseDeltaRial(tx)),
+    0,
+  );
 }
 
 export function dayShareText(
@@ -327,8 +317,8 @@ export function groupDayTransactions(
     const row = map.get(id) ?? { id, label, incomeRial: 0, expenseRial: 0, transactions: [] };
     if (isIncomeLike(tx)) {
       row.incomeRial += tx.amountRial;
-    } else if (isExpenseLike(tx) || isRefund(tx)) {
-      row.expenseRial += isRefund(tx) ? -tx.amountRial : tx.amountRial;
+    } else {
+      row.expenseRial += expenseDeltaRial(tx);
     }
     row.transactions.push(tx);
     map.set(id, row);
@@ -356,12 +346,12 @@ export function expenseSeries(
 }
 
 export function dailySpendAllowance(
-  snapshot: Pick<FinanceSnapshot, 'transactions' | 'budgets' | 'settings'>,
+  snapshot: Pick<FinanceSnapshot, 'transactions' | 'budgets' | 'budgetCategories' | 'settings'>,
   dayKey: string,
   now = new Date(),
 ): { remainingMonthRial: number; dailyAllowanceRial: number; daysLeft: number } | null {
   const totalLimit = currentMonthlyLimitRial(snapshot);
-  if (totalLimit == null) {
+  if (totalLimit == null || dayKey > jalaliDayKey(now)) {
     return null;
   }
   const period = financialTransactionsThroughDay(
@@ -370,10 +360,10 @@ export function dailySpendAllowance(
     snapshot.settings,
     now,
   );
-  const remainingMonthRial = totalLimit - monthlyTotals(period.transactions).expenseRial;
+  const remainingMonthRial = totalLimit - netExpenseRial(period.transactions);
   return {
     remainingMonthRial,
-    dailyAllowanceRial: Math.max(0, Math.floor(remainingMonthRial / period.daysLeft)),
+    dailyAllowanceRial: averageRemainingBudgetRial(remainingMonthRial, period.daysLeft),
     daysLeft: period.daysLeft,
   };
 }

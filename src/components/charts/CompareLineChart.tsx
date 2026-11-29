@@ -43,7 +43,7 @@ function smoothPath(pts: Pt[]): string {
 }
 
 /** This period vs last: deep amber (≈3:1 on the glass backdrop) and a dashed grey reference. */
-export const CURRENT_LINE = '#A86E10';
+export const CURRENT_LINE = '#3341D6';
 export const PREVIOUS_LINE = '#8A939C';
 
 /**

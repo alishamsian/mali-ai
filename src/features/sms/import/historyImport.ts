@@ -47,7 +47,7 @@ export async function detectBanksQuickly(now = Date.now()): Promise<DetectedBank
   }));
 }
 
-export type BankSmsImportResult = { created: number; review: number; total: number };
+export type BankSmsImportResult = { created: number; review: number; total: number; paused: boolean };
 
 /** Imports bank SMS from `senders` in [fromMs, toMs], oldest first, as one SMS batch. */
 export async function importBankSms(input: {
@@ -55,20 +55,24 @@ export async function importBankSms(input: {
   fromMs: number;
   toMs: number;
   onProgress?: (done: number, total: number) => void;
+  shouldPause?: () => boolean;
 }): Promise<BankSmsImportResult> {
   const { rows } = await collectBankSenderSms({
     minDateMs: input.fromMs,
     maxDateMs: input.toMs,
     senders: input.senders,
+    shouldPause: input.shouldPause,
   });
-  // Oldest first; the batch end re-reads each account's newest bank-reported balance.
-  rows.sort((a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt));
+  if (input.shouldPause?.()) {
+    return { created: 0, review: 0, total: rows.length, paused: true };
+  }
   input.onProgress?.(0, rows.length);
   let created = 0;
   let review = 0;
+  let done = 0;
   useFinanceStore.getState().beginSmsBatch();
   try {
-    for (let i = 0; i < rows.length; i += 1) {
+    for (let i = 0; i < rows.length && !input.shouldPause?.(); i += 1) {
       const row = rows[i];
       const result = useFinanceStore.getState().ingestSms(
         {
@@ -84,6 +88,7 @@ export async function importBankSms(input: {
       } else if (result.kind === 'review' || result.kind === 'pending') {
         review += 1;
       }
+      done = i + 1;
       if (i % YIELD_EVERY === 0) {
         input.onProgress?.(i + 1, rows.length);
         await nextFrame();
@@ -92,8 +97,8 @@ export async function importBankSms(input: {
   } finally {
     useFinanceStore.getState().endSmsBatch();
   }
-  input.onProgress?.(rows.length, rows.length);
-  return { created, review, total: rows.length };
+  input.onProgress?.(done, rows.length);
+  return { created, review, total: rows.length, paused: Boolean(input.shouldPause?.()) };
 }
 
 let backgroundRunning = false;
@@ -118,8 +123,11 @@ export async function importInBackground(input: {
     }));
   setSync('scanning', input.message);
   try {
-    return await importBankSms(input);
+    const result = await importBankSms(input);
+    useFinanceStore.getState().updateSettings({ lastSmsScanFailure: undefined });
+    return result;
   } catch {
+    useFinanceStore.getState().updateSettings({ lastSmsScanFailure: 'error' });
     return null;
   } finally {
     backgroundRunning = false;

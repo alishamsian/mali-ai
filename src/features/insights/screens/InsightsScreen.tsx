@@ -14,6 +14,7 @@ import { EmptyState } from '../../../components/feedback/EmptyState';
 import { interpolate, t } from '../../../i18n';
 import { formatTomanLabel } from '../../../utils/currency/money';
 import { useFinanceStore } from '../../../store/finance/store';
+import { useReportingDate } from '../../../hooks/useReportingDate';
 import { buildProIntel } from '../../../engine/insights/pro';
 import { financialMonthTransactions } from '../../../engine/insights/monthPeriod';
 import { recurringFromTransactions, recurringId } from '../../../engine/recurring/detect';
@@ -83,13 +84,14 @@ export function InsightsScreen({
   const insightsOn = snapshot.settings.insightsEnabled !== false;
   const total = snapshot.accounts.reduce((s, a) => s + a.balanceRial, 0);
   const { transactions, settings, profile } = snapshot;
+  const now = useReportingDate(transactions);
   const monthTx = useMemo(
-    () => financialMonthTransactions({ transactions, settings }),
-    [transactions, settings],
+    () => financialMonthTransactions({ transactions, settings }, 0, now),
+    [transactions, settings, now],
   );
   const intel = useMemo(
-    () => buildProIntel(transactions, total, new Date(), { transactions, settings, profile }),
-    [transactions, settings, profile, total],
+    () => buildProIntel(transactions, total, now, { transactions, settings, profile }),
+    [transactions, settings, profile, total, now],
   );
   const pinnedIds = useMemo(
     () => new Set(snapshot.recurring.map(item => item.id)),

@@ -177,8 +177,12 @@ describe('verified sender architecture', () => {
       hasPermission: async () => true,
       ingest: () => ({ kind: 'created' }),
     });
-    expect(empty.scannedCount).toBe(0);
-    expect(empty.status).toBe('completed');
+    expect(empty).toMatchObject({
+      scannedCount: 0,
+      status: 'skipped',
+      skipReason: 'no_senders',
+      checkpointAdvanced: false,
+    });
   });
 
   test('two identical amounts different SMS ids stay separate with verified sender', () => {

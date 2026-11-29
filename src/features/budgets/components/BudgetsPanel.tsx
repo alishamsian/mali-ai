@@ -10,7 +10,10 @@ import { formatCompactToman, tomanToRial } from '../../../utils/currency/money';
 import { parseIntegerAmount, sanitizeAmountDigits } from '../../../utils/numbers/digits';
 import { useFinanceStore } from '../../../store/finance/store';
 import { categoryTotals } from '../../../engine/insights/analytics';
-import { currentMonthWindow } from '../../../engine/insights/monthPeriod';
+import { forecastMonthlySpending } from '../../../engine/insights/forecast';
+import { currentMonthWindow, transactionsInPeriod } from '../../../engine/insights/monthPeriod';
+import { averageRemainingBudgetRial, currentMonthlyBudget, currentMonthlyLimitRial } from '../../../engine/insights/safeToSpend';
+import { useReportingDate } from '../../../hooks/useReportingDate';
 import { BUDGET_SETUP_CATEGORIES } from '../../../constants/categories';
 import { hapticSuccess } from '../../../utils/haptics';
 import { ProgressRing } from '../../../components/ui/ProgressRing';
@@ -30,18 +33,16 @@ export function BudgetsPanel() {
   const dict = t();
   const snapshot = useFinanceStore(s => s.snapshot);
   const upsertBudget = useFinanceStore(s => s.upsertBudget);
-  const budget = snapshot.budgets[0];
-  const cats = snapshot.budgetCategories.filter(c => !budget || c.budgetId === budget.id);
+  const { budgets, budgetCategories, transactions, settings, installmentPlans, cheques, debts } = snapshot;
+  const budget = useMemo(() => currentMonthlyBudget({ budgets }), [budgets]);
+  const cats = useMemo(() => budgetCategories.filter(c => c.budgetId === budget?.id && c.limitRial > 0), [budgetCategories, budget]);
+  const limit = currentMonthlyLimitRial({ budgets, budgetCategories });
+  const now = useReportingDate(transactions);
   const [editing, setEditing] = useState(false);
 
-  const { rows, used, limit, projected, previousUsed, daysLeft, prevSpent } = useMemo(() => {
-    // This month only: the old panel summed every expense ever recorded.
-    const window = currentMonthWindow(snapshot.settings);
-    const start = window.start.getTime();
-    const spent = categoryTotals(
-      snapshot.transactions.filter(tx => Date.parse(tx.transactionDate) >= start),
-    );
-    const meta = window;
+  const { rows, used, projected, previousUsed, daysLeft, prevSpent } = useMemo(() => {
+    const meta = currentMonthWindow(settings, now);
+    const spent = categoryTotals(transactionsInPeriod(transactions, meta.start, meta.end, now));
     const pace = (usedRial: number, limitRial: number): Pace => {
       if (usedRial >= limitRial) {
         return 'over';
@@ -61,26 +62,17 @@ export function BudgetsPanel() {
         };
       })
       .sort((a, b) => b.pct - a.pct);
-    // Last month against the same limits: a simple history without storing one budget per month.
-    const prevSpent = categoryTotals(
-      snapshot.transactions.filter(tx => {
-        const at = Date.parse(tx.transactionDate);
-        return at >= window.previousStart.getTime() && at < start;
-      }),
-    );
-    const prevUsed = cats.reduce((sum, c) => sum + (prevSpent[c.categoryId] ?? 0), 0);
-    const totalUsed = list.reduce((s, r) => s + r.used, 0);
-    const totalLimit = list.reduce((s, r) => s + r.limit, 0);
+    const prevSpent = categoryTotals(transactionsInPeriod(transactions, meta.previousStart, meta.start));
+    const forecast = forecastMonthlySpending({ transactions, settings, installmentPlans, cheques, debts }, now);
     return {
       rows: list,
-      used: totalUsed,
-      limit: totalLimit,
-      projected: Math.round((totalUsed / Math.max(1, meta.day)) * meta.daysInMonth),
-      previousUsed: prevUsed,
-      daysLeft: Math.max(1, meta.daysInMonth - meta.day + 1),
+      used: forecast.spentRial,
+      projected: forecast.projectedRial,
+      previousUsed: forecast.lastMonthRial,
+      daysLeft: meta.daysInMonth - meta.day + 1,
       prevSpent,
     };
-  }, [cats, snapshot.transactions, snapshot.settings]);
+  }, [cats, transactions, settings, installmentPlans, cheques, debts, now]);
 
   const [draft, setDraft] = useState<Record<string, string>>({});
   const openEditor = () => {
@@ -292,7 +284,7 @@ export function BudgetsPanel() {
     );
   }
 
-  if (rows.length === 0) {
+  if (limit == null) {
     return (
       <GlassPanel radius={26} style={styles.panel}>
         <EmptyState
@@ -353,7 +345,7 @@ export function BudgetsPanel() {
           <View style={styles.stat}>
             <AppText style={styles.kicker}>{dict.budgets.perDay}</AppText>
             <AppText style={styles.statValue}>
-              {remaining > 0 ? formatCompactToman(remaining / daysLeft) : '—'}
+              {remaining > 0 ? formatCompactToman(averageRemainingBudgetRial(remaining, daysLeft)) : '—'}
             </AppText>
           </View>
           <View style={styles.stat}>
@@ -371,37 +363,39 @@ export function BudgetsPanel() {
         </View>
       </GlassPanel>
 
-      <GlassPanel radius={26} style={styles.list}>
-        {rows.map(r => {
-          const Icon = categoryIcons[r.id];
-          const rowTone = toneOf(r.pace);
-          return (
-            <View key={r.id} style={styles.cat}>
-              <View style={styles.catIcon}>{Icon ? <Icon size={20} color={rowTone} /> : null}</View>
-              <View style={styles.catBody}>
-                <View style={styles.catHead}>
-                  <AppText style={styles.catName}>{dict.categories[r.id]}</AppText>
-                  <AppText style={[styles.amount, r.pace !== 'ok' && { color: rowTone }]}>
-                    {`${toPersianDigits(Math.round(r.pct * 100))}٪`}
+      {rows.length > 0 ? (
+        <GlassPanel radius={26} style={styles.list}>
+          {rows.map(r => {
+            const Icon = categoryIcons[r.id];
+            const rowTone = toneOf(r.pace);
+            return (
+              <View key={r.id} style={styles.cat}>
+                <View style={styles.catIcon}>{Icon ? <Icon size={20} color={rowTone} /> : null}</View>
+                <View style={styles.catBody}>
+                  <View style={styles.catHead}>
+                    <AppText style={styles.catName}>{dict.categories[r.id]}</AppText>
+                    <AppText style={[styles.amount, r.pace !== 'ok' && { color: rowTone }]}>
+                      {`${toPersianDigits(Math.round(r.pct * 100))}٪`}
+                    </AppText>
+                  </View>
+                  <ProgressBar
+                    progress={r.pct}
+                    color={rowTone}
+                    track={colors.glassBorder}
+                    height={7}
+                  />
+                  <AppText style={styles.amount}>
+                    {interpolate(dict.budgets.usedOf, {
+                      used: formatCompactToman(r.used),
+                      limit: formatCompactToman(r.limit),
+                    })}
                   </AppText>
                 </View>
-                <ProgressBar
-                  progress={r.pct}
-                  color={rowTone}
-                  track={colors.glassBorder}
-                  height={7}
-                />
-                <AppText style={styles.amount}>
-                  {interpolate(dict.budgets.usedOf, {
-                    used: formatCompactToman(r.used),
-                    limit: formatCompactToman(r.limit),
-                  })}
-                </AppText>
               </View>
-            </View>
-          );
-        })}
-      </GlassPanel>
+            );
+          })}
+        </GlassPanel>
+      ) : null}
     </>
   );
 }

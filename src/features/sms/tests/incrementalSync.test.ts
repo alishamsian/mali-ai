@@ -255,3 +255,24 @@ describe('incremental SMS sync', () => {
     expect(patch?.lastSuccessfulSmsSyncAt).toBe(new Date(now).toISOString());
   });
 });
+
+
+test('a revoked permission midway through reading preserves the previous checkpoint and defers all ingestion', async () => {
+  const now = Date.now();
+  const ingest = jest.fn(() => ({ kind: 'created' }));
+  const readBatch = jest.fn()
+    .mockResolvedValueOnce([makeSms('a', now - 6000)])
+    .mockRejectedValueOnce(Object.assign(new Error('Access revoked'), { code: 'E_SMS_PERMISSION' }));
+  const result = await runIncrementalSmsSync({
+    checkpoint: { lastSuccessfulSmsSyncAt: new Date(now - 60_000).toISOString() },
+    smsProcessingEnabled: true,
+    verifiedSenders: ['9909'],
+    hasPermission: async () => true,
+    readBatch,
+    pageSize: 1,
+    ingest,
+  });
+  expect(result).toMatchObject({ status: 'error', skipReason: 'permission', checkpointAdvanced: false });
+  expect(checkpointPatchFromResult(result)).toBeNull();
+  expect(ingest).not.toHaveBeenCalled();
+});

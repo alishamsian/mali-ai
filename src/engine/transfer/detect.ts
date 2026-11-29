@@ -1,9 +1,12 @@
 import type { Transaction, TransferLink } from '../../types/finance';
+import { groupManualTransfers, manualTransferPair } from './manual';
 
 const WINDOW_HOURS = 36;
 
 export function detectTransfers(transactions: Transaction[], userId: string): TransferLink[] {
-  const candidate = (t: Transaction) => t.type === 'transfer' || t.categoryId === 'transfer' || Boolean(t.transferId);
+  const candidate = (t: Transaction) =>
+    !t.manualTransferId && !t.balanceReconciliation &&
+    (t.type === 'transfer' || t.categoryId === 'transfer' || Boolean(t.transferId));
   const outs = transactions.filter(t => t.direction === 'out' && candidate(t));
   // Bucket incoming by amount (order preserved): an out can only pair with an equal amount,
   // so this finds the same first match as scanning every incoming transaction, without O(n²).
@@ -21,6 +24,21 @@ export function detectTransfers(transactions: Transaction[], userId: string): Tr
     }
   }
   const links: TransferLink[] = [];
+  for (const [id, group] of groupManualTransfers(transactions)) {
+    const pair = manualTransferPair(group);
+    if (!pair) continue;
+    const [outbound, inbound] = pair;
+    links.push({
+      id,
+      userId,
+      sourceAccountId: outbound.accountId,
+      destinationAccountId: inbound.accountId,
+      amountRial: outbound.amountRial,
+      date: outbound.transactionDate,
+      outboundTransactionId: outbound.id,
+      inboundTransactionId: inbound.id,
+    });
+  }
   const usedIn = new Set<string>();
 
   for (const out of outs) {

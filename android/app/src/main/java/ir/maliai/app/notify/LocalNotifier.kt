@@ -33,6 +33,9 @@ object Notifier {
     private const val CHANNEL_ID = "poolet-reminders"
     private const val PREFS = "poolet-notify"
     private const val KEY_SCHEDULED = "scheduled"
+    private const val KEY_PRIVATE = "private"
+    private const val PRIVATE_TITLE = "یادآور پولت"
+    private const val PRIVATE_BODY = "برای مشاهده جزئیات، برنامه را باز کنید."
     const val EXTRA_ID = "id"
     const val EXTRA_TITLE = "title"
     const val EXTRA_BODY = "body"
@@ -50,17 +53,28 @@ object Notifier {
 
     fun post(context: Context, key: String, title: String, body: String) {
         ensureChannel(context)
+        // Read persisted privacy at delivery time, including alarms fired after a reboot.
+        val private = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PRIVATE, false)
+        val visibleTitle = if (private) PRIVATE_TITLE else title
+        val visibleBody = if (private) PRIVATE_BODY else body
         val open = PendingIntent.getActivity(
             context,
             key.hashCode(),
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val publicNotification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(PRIVATE_TITLE)
+            .setContentText(PRIVATE_BODY)
+            .build()
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentTitle(visibleTitle)
+            .setContentText(visibleBody)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(visibleBody))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicNotification)
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
@@ -68,6 +82,21 @@ object Notifier {
             NotificationManagerCompat.from(context).notify(key.hashCode(), notification)
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS not granted: nothing to show.
+        }
+    }
+
+    fun setPrivacy(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val wasPrivate = prefs.getBoolean(KEY_PRIVATE, false)
+        prefs.edit().putBoolean(KEY_PRIVATE, enabled).apply()
+        if (enabled && !wasPrivate) {
+            NotificationManagerCompat.from(context).cancelAll()
+            // Remove sensitive text from stored alarms as well as protecting delivery.
+            val items = JSONArray(prefs.getString(KEY_SCHEDULED, "[]"))
+            for (i in 0 until items.length()) {
+                items.getJSONObject(i).put("title", PRIVATE_TITLE).put("body", PRIVATE_BODY)
+            }
+            replaceScheduled(context, items)
         }
     }
 
@@ -98,6 +127,12 @@ object Notifier {
     /** Replaces every armed reminder with `items`. */
     fun replaceScheduled(context: Context, items: JSONArray) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_PRIVATE, false)) {
+            // A JS run started before privacy changed may still be finishing asynchronously.
+            for (i in 0 until items.length()) {
+                items.getJSONObject(i).put("title", PRIVATE_TITLE).put("body", PRIVATE_BODY)
+            }
+        }
         val old = JSONArray(prefs.getString(KEY_SCHEDULED, "[]"))
         val alarms = context.getSystemService(AlarmManager::class.java)
         for (i in 0 until old.length()) {
@@ -141,6 +176,16 @@ class BootReceiver : BroadcastReceiver() {
 
 class LocalNotifierModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     override fun getName() = "LocalNotifier"
+
+    @ReactMethod
+    fun setPrivacy(enabled: Boolean) {
+        Notifier.setPrivacy(context, enabled)
+    }
+
+    @ReactMethod
+    fun cancelAll() {
+        NotificationManagerCompat.from(context).cancelAll()
+    }
 
     @ReactMethod
     fun show(key: String, title: String, body: String) {

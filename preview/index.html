@@ -10,6 +10,7 @@
       rel="stylesheet"
     />
     <style>
+      [hidden] { display: none !important; }
       :root {
         --bg: #05080a;
         --surface: #121a20;
@@ -172,17 +173,18 @@
     <h1>نصب روی گوشی</h1>
     <div class="qr-box">
       <p class="hint" style="margin:0">
-        <strong>نسخه ۱.۱۵.۰ — Polt</strong> — ۴ آبان ۱۴۰۵<br />
-        ظاهر شیشه‌ای تازه · «امروز می‌تونی خرج کنی» · ثبت سریع با صفحه‌کلید و مبلغ به حروف · تحلیل هفتگی دوخطی · تأیید پیامک با یک لمس و برگرداندن · رفع از دست رفتن تراکنش‌های دستی و پیامک‌های چندبخشی.
+        <strong id="build-version">خروجی نصب هنوز آماده نیست</strong><br />
+        این صفحه برای نصب آزمایشی نسخه مستقیم است. فایل مناسب همه گوشی‌های پشتیبانی‌شده را دریافت کنید.
       </p>
-      <img src="./install-qr.png?v=20261030" alt="QR نصب Polt" />
-      <a class="install" href="./mali-ai.apk">دانلود فایل نصب (APK) — Polt v1.18.0</a>
-      <p class="hint" style="margin:12px 0 0">از همین شبکه وای‌فای:</p>
-      <code id="apk-url">http://10.140.6.167:4174/mali-ai.apk</code>
-      <a class="install" style="margin-top:12px;background:transparent;border:1px solid var(--primary);color:var(--primary)" href="http://10.140.6.167:4174/mali-ai.apk">دانلود مستقیم از سرور محلی</a>
+      <a id="universal-apk" class="install" hidden>دانلود فایل نصب برای همه گوشی‌ها</a>
+      <p id="install-status" class="hint" style="margin:12px 0 0">پس از ساخت نسخه مستقیم، لینک نصب و شماره نسخه نمایش داده می‌شود.</p>
+      <code id="apk-url" hidden></code>
+      <p id="abi-downloads" class="hint" hidden>
+        <a id="arm64-apk">فقط ARM64</a> · <a id="armv7-apk">فقط ARMv7</a>
+      </p>
     </div>
     <h1>پیش‌نمایش ظاهر پولت</h1>
-    <p class="hint">این همان زبان بصری اپ است. برای دیدن روی دستگاه، بیلد Android در حال اجراست.</p>
+    <p class="hint">طرح ثابت قدیمی برای مقایسه؛ تصاویر واقعی نسخه فعلی را داخل برنامه ببینید.</p>
     <div class="phones">
       <div>
         <div class="label">خانه</div>
@@ -280,5 +282,31 @@
         </div>
       </div>
     </div>
+    <script>
+      (async function () {
+        try {
+          const response = await fetch('./build-info.json', { cache: 'no-store' });
+          if (!response.ok) return;
+          const info = await response.json();
+          if (info.channel !== 'direct' || info.applicationId !== 'ir.maliai.app' ||
+              typeof info.versionName !== 'string' || !/^\d+(\.\d+)*$/.test(info.versionName) ||
+              !Array.isArray(info.artifacts) || !info.artifacts.some(a => a.abi === 'universal')) return;
+          const downloads = [['universal-apk', 'mali-ai.apk'], ['arm64-apk', 'mali-ai-arm64.apk'], ['armv7-apk', 'mali-ai-armv7.apk']];
+          for (const [id, file] of downloads) {
+            const link = document.getElementById(id);
+            link.href = './' + file + '?v=' + encodeURIComponent(info.versionName + '-' + info.versionCode);
+            link.hidden = false;
+          }
+          document.getElementById('build-version').textContent = 'Polt ' + info.versionName;
+          document.getElementById('install-status').textContent = 'لینک نصب در همین شبکه:';
+          const address = document.getElementById('apk-url');
+          address.textContent = new URL('mali-ai.apk', window.location.href).href;
+          address.hidden = false;
+          document.getElementById('abi-downloads').hidden = false;
+        } catch (_) {
+          // No build metadata: leave all installation links unavailable.
+        }
+      })();
+    </script>
   </body>
 </html>

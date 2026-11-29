@@ -20,6 +20,8 @@ export type AddTransactionParams = {
   amountToman?: number;
   merchant?: string;
   notes?: string;
+  /** Edit both sides of an own-account transfer. */
+  editTransferId?: string;
 };
 
 export type RootStackParamList = {
@@ -46,6 +48,7 @@ export type RootStackParamList = {
   AddTransaction: AddTransactionParams | undefined;
   VoiceEntry: undefined;
   Search: undefined;
+  DataHealth: undefined;
   Budgets: { section?: BudgetHubSection } | undefined;
   Insights: undefined;
   Analytics: { section?: AnalyticsHubSection; calendarDayKey?: string } | undefined;

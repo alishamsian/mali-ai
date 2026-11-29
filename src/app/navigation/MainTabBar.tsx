@@ -1,3 +1,4 @@
+import { lapisPalette } from '../../theme/lapis';
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
@@ -32,6 +33,7 @@ export function MainTabBar({
   const insets = useSafeAreaInsets();
   const dict = t();
   const { colors, mode } = useAppTheme();
+  const lapis = lapisPalette(mode);
   const styles = useThemedStyles((c, th) => ({
     shell: {
       position: 'absolute' as const,
@@ -125,9 +127,9 @@ export function MainTabBar({
         style={[styles.tab, focused && styles.tabOn]}
         accessibilityRole="button"
         accessibilityState={{ selected: focused }}>
-        <View style={[styles.iconWrap, focused && { backgroundColor: colors.primary }]}>
+        <View style={[styles.iconWrap, focused && { backgroundColor: lapis.lapis }]}>
           <meta.Icon
-            color={focused ? colors.onPrimary : color}
+            color={focused ? '#FFFFFF' : color}
             size={20}
             strokeWidth={focused ? 2.2 : 1.8}
           />
@@ -150,8 +152,8 @@ export function MainTabBar({
             accessibilityHint={onVoice ? dict.voiceEntry.a11yMic : undefined}
             onPress={onAdd}
             onLongPress={onVoice}
-            style={[styles.fab, { backgroundColor: colors.primary, shadowColor: colors.primary }]}>
-            <Plus color={colors.onPrimary} size={24} strokeWidth={2.6} />
+            style={[styles.fab, { backgroundColor: lapis.lapis, shadowColor: lapis.lapis }]}>
+            <Plus color="#FFFFFF" size={24} strokeWidth={2.6} />
           </PressScale>
         </View>
         {renderTab('Vault')}

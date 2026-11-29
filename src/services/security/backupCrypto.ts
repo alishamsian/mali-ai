@@ -89,8 +89,19 @@ export function decryptBackupEnvelope(
   if (envelope.format !== ENCRYPTED_BACKUP_FORMAT) {
     return { ok: false, error: 'format' };
   }
-  if (envelope.cryptoVersion > BACKUP_CRYPTO_VERSION) {
+  if (envelope.cryptoVersion !== BACKUP_CRYPTO_VERSION ||
+    !Number.isInteger(envelope.payloadVersion) || envelope.payloadVersion > BACKUP_FORMAT_VERSION ||
+    envelope.payloadVersion < 1) {
     return { ok: false, error: 'version' };
+  }
+  if (
+    envelope.kdf !== 'pbkdf2-sha256' || envelope.iterations !== PBKDF2_ITERATIONS ||
+    typeof envelope.salt !== 'string' || !/^[a-f0-9]{32}$/.test(envelope.salt) ||
+    typeof envelope.iv !== 'string' || !/^[a-f0-9]{32}$/.test(envelope.iv) ||
+    typeof envelope.mac !== 'string' || !/^[a-f0-9]{64}$/.test(envelope.mac) ||
+    typeof envelope.ciphertext !== 'string' || envelope.ciphertext.length === 0
+  ) {
+    return { ok: false, error: 'format' };
   }
   try {
     const saltWa = CryptoJS.enc.Hex.parse(envelope.salt);

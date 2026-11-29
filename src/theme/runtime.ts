@@ -131,7 +131,8 @@ export function applyUserTheme(input: {
 
     const base = colors[mode];
     // Glass daylight uses ink as the action colour; accents only tint the dark theme.
-    const primary = mode === 'light' ? base.primary : accent.primary;
+    // «لاجورد» is one brand colour in both modes; accent presets no longer tint it.
+    const primary = base.primary;
 
     currentMode = mode;
     currentAccent = accent;

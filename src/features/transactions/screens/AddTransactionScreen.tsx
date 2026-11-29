@@ -1,5 +1,5 @@
 import { appAlert } from '../../../components/ui/AppAlert';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -22,11 +22,12 @@ import { theme } from '../../../theme';
 import { AmountKeypad } from '../components/AmountKeypad';
 import { interpolate, t } from '../../../i18n';
 import { findSmsDuplicateOf, useFinanceStore } from '../../../store/finance/store';
-import { formatTomanFromRial, tomanToRial } from '../../../utils/currency/money';
+import { formatTomanFromRial, formatTomanLabel, tomanToRial } from '../../../utils/currency/money';
 import { parseIntegerAmount, toPersianDigits } from '../../../utils/numbers/digits';
 import { tomanToPersianWords } from '../../../utils/numbers/persianWords';
 import {
   isoForJalaliDayKey,
+  jalaliDayKey,
   jalaliDayLabel,
   shiftJalaliDayKey,
   todayJalaliKey,
@@ -34,6 +35,7 @@ import {
 } from '../../../utils/dates/jalali';
 import { categorize } from '../../../engine/category/engine';
 import { buildFingerprint } from '../../../engine/duplicate/fingerprint';
+import { findTransferSmsMatch, isTransferAccount } from '../../../engine/transfer/manual';
 import { hapticSuccess, hapticWarn } from '../../../utils/haptics';
 import { AccountPickerField } from '../../accounts/components/AccountPickerField';
 import { CategoryPickerField } from '../components/CategoryPickerField';
@@ -83,32 +85,41 @@ export function AddTransactionScreen({
 
   const snapshot = useFinanceStore(s => s.snapshot);
   const add = useFinanceStore(s => s.addTransaction);
+  const saveTransfer = useFinanceStore(s => s.saveManualTransfer);
   const remove = useFinanceStore(s => s.deleteTransaction);
   const upsertAccount = useFinanceStore(s => s.upsertAccount);
   const dict = t();
 
+  const editingId = route.params?.editTransferId;
+  const editing = editingId ? snapshot.transfers.find(transfer => transfer.id === editingId) : undefined;
+  const original = editing
+    ? snapshot.transactions.find(tx => tx.id === editing.outboundTransactionId)
+    : undefined;
+  const originalAmount = original ? String(Math.trunc(original.amountRial / 10)) : undefined;
   const isReceipt = route.params?.mode === 'receipt';
-  const initialMode = (route.params?.mode ?? 'expense') as Mode;
+  const initialMode = editingId ? 'transfer' : route.params?.mode ?? 'expense';
   const [mode, setMode] = useState<Mode>(initialMode === 'receipt' ? 'expense' : initialMode);
-  const [merchant, setMerchant] = useState(route.params?.merchant ?? '');
+  const [merchant, setMerchant] = useState(original?.merchant ?? route.params?.merchant ?? '');
   const [amount, setAmount] = useState(
-    route.params?.amountToman ? String(route.params.amountToman) : '',
+    originalAmount ?? (route.params?.amountToman ? String(route.params.amountToman) : ''),
   );
-  const [notes, setNotes] = useState(route.params?.notes ?? '');
-  const [dayKey, setDayKey] = useState(route.params?.dayKey ?? todayJalaliKey());
+  const [notes, setNotes] = useState(original?.notes ?? route.params?.notes ?? '');
+  const [dayKey, setDayKey] = useState(original ? jalaliDayKey(original.transactionDate) : route.params?.dayKey ?? todayJalaliKey());
   const [formError, setFormError] = useState<string | null>(null);
   const [keyboardInset, setKeyboardInset] = useState(0);
   const [categoryTouched, setCategoryTouched] = useState(false);
   const [autoSuggested, setAutoSuggested] = useState(false);
   const [incomeSource, setIncomeSource] = useState<IncomeSourceId>('salary');
   const [showDetails, setShowDetails] = useState(isReceipt);
-  /** Ids written by the last save, kept so «برگرداندن» can undo it. */
-  const [savedIds, setSavedIds] = useState<string[] | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const submitted = useRef(false);
 
   // Sample accounts must never own a real transaction.
-  const realAccounts = snapshot.accounts.filter(a => !a.id.startsWith('guest_'));
+  const realAccounts = useMemo(() => snapshot.accounts.filter(a => !a.id.startsWith('guest_')), [snapshot.accounts]);
+  const liquidAccounts = useMemo(() => realAccounts.filter(isTransferAccount), [realAccounts]);
 
   const [accountId, setAccountId] = useState(() => {
+    if (editing) return editing.sourceAccountId;
     const def = snapshot.settings.defaultAccountId;
     if (def && realAccounts.some(a => a.id === def)) {
       return def;
@@ -116,18 +127,15 @@ export function AddTransactionScreen({
     return realAccounts[0]?.id ?? 'acc_cash';
   });
   const [toAccountId, setToAccountId] = useState(() => {
-    const first = realAccounts[0]?.id ?? 'acc_cash';
-    const second = realAccounts.find(a => a.id !== first)?.id;
-    return second ?? first;
+    if (editing) return editing.destinationAccountId;
+    return liquidAccounts.find(a => a.id !== accountId)?.id ?? accountId;
   });
   const [categoryId, setCategoryId] = useState<CategoryId>(
     initialMode === 'income' ? 'income' : 'food',
   );
 
-  const accounts = realAccounts.filter(
-    a => a.kind === 'bank' || a.kind === 'cash' || a.kind === 'card',
-  );
-  const usableAccounts = accounts.length > 0 ? accounts : realAccounts;
+  const regularAccounts = liquidAccounts.length > 0 ? liquidAccounts : realAccounts;
+  const usableAccounts = mode === 'transfer' ? liquidAccounts : regularAccounts;
 
   const amountToman = parseIntegerAmount(amount);
   const amountWords = tomanToPersianWords(amountToman);
@@ -138,7 +146,7 @@ export function AddTransactionScreen({
   const tone = mode === 'income' ? colors.income : colors.text;
 
   const saveLabel =
-    mode === 'income'
+    editingId ? dict.add.saveTransferEdit : mode === 'income'
       ? dict.add.saveIncome
       : mode === 'transfer'
       ? dict.add.saveTransfer
@@ -206,13 +214,19 @@ export function AddTransactionScreen({
   }, [merchant, mode, notes, snapshot.rules, categoryTouched, categoryId]);
 
   useEffect(() => {
-    if (mode === 'transfer' && toAccountId === accountId) {
+    if (mode === 'transfer' && !editingId && !usableAccounts.some(a => a.id === accountId) && usableAccounts[0]) {
+      setAccountId(usableAccounts[0].id);
+      return;
+    }
+    if (mode === 'transfer' && !editingId && (
+      toAccountId === accountId || !usableAccounts.some(a => a.id === toAccountId)
+    )) {
       const alt = usableAccounts.find(a => a.id !== accountId);
       if (alt) {
         setToAccountId(alt.id);
       }
     }
-  }, [accountId, mode, toAccountId, usableAccounts]);
+  }, [accountId, editingId, mode, toAccountId, usableAccounts]);
 
   const clearError = () => {
     if (formError) {
@@ -226,13 +240,17 @@ export function AddTransactionScreen({
   };
 
   const account = usableAccounts.find(a => a.id === accountId);
-  const amountRialPreview = amountToman ? tomanToRial(amountToman) : 0;
+  const destination = mode === 'transfer' ? usableAccounts.find(a => a.id === toAccountId) : undefined;
+  const amountRialPreview = original && amount === originalAmount ? original.amountRial : tomanToRial(amountToman ?? 0);
+  const displayCurrency = amountRialPreview % 10 === 0 ? 'IRT' : 'IRR';
+  const hasAmount = amountRialPreview > 0;
   const balanceAfterRial = account
     ? account.balanceRial + (mode === 'income' ? amountRialPreview : -amountRialPreview)
     : null;
 
   const resetForm = () => {
-    setSavedIds(null);
+    submitted.current = false;
+    setSavedId(null);
     setAmount('');
     setMerchant('');
     setNotes('');
@@ -240,23 +258,82 @@ export function AddTransactionScreen({
   };
 
   const undoSave = () => {
-    savedIds?.forEach(id => remove(id));
-    setSavedIds(null);
+    try {
+      if (savedId && !remove(savedId).length &&
+        useFinanceStore.getState().snapshot.transactions.some(tx => tx.id === savedId)) {
+        appAlert(dict.swipe.undoFailed);
+        return;
+      }
+      submitted.current = false;
+      setSavedId(null);
+    } catch {
+      appAlert(dict.add.saveFailed);
+    }
   };
 
   const save = () => {
-    const toman = parseIntegerAmount(amount);
-    if (!toman) {
+    if (submitted.current) return;
+    const toman = parseIntegerAmount(amount) || 0;
+    if (!toman && !(original && amount === originalAmount && original.amountRial > 0)) {
       hapticWarn();
       setFormError(dict.add.needAmount);
       return;
     }
-    if (
-      mode === 'transfer' &&
-      (!usableAccounts.some(a => a.id === accountId) ||
-        !usableAccounts.some(a => a.id === toAccountId))
-    ) {
-      setFormError(dict.add.needAccount);
+    const savedAt = new Date();
+    const txDate = original && dayKey === jalaliDayKey(original.transactionDate)
+      ? original.transactionDate
+      : dayKey === jalaliDayKey(savedAt) ? savedAt.toISOString() : isoForJalaliDayKey(dayKey);
+    const warnDuplicate = (duplicate: Transaction, commit: () => void) => {
+      hapticWarn();
+      appAlert(dict.add.duplicateTitle, interpolate(dict.add.duplicateBody, {
+        amount: formatTomanFromRial(duplicate.amountRial),
+        date: toJalaliLabel(duplicate.transactionDate),
+      }), [
+        { text: dict.common.cancel, style: 'cancel' },
+        { text: dict.add.saveAnyway, onPress: commit },
+      ]);
+    };
+    const finishSave = (id: string) => {
+      hapticSuccess();
+      Keyboard.dismiss();
+      if (editingId) navigation.goBack();
+      else setSavedId(id);
+    };
+    if (mode === 'transfer') {
+      const draft = {
+        sourceAccountId: accountId,
+        destinationAccountId: toAccountId,
+        amountRial: amountRialPreview,
+        transactionDate: txDate,
+        notes,
+        merchant,
+      };
+      const commit = () => {
+        if (submitted.current) return;
+        submitted.current = true;
+        try {
+          const result = saveTransfer(draft, editingId);
+          if (result.ok) {
+            finishSave(result.transactionId);
+            return;
+          }
+          const errors = {
+            account: dict.add.transferNeedsAccounts,
+            'same-account': dict.add.sameAccount,
+            date: dict.add.transferFutureDate,
+            amount: dict.add.invalidAmount,
+            missing: dict.add.transferUnavailable,
+          };
+          setFormError(errors[result.error]);
+        } catch {
+          setFormError(dict.add.saveFailed);
+        }
+        hapticWarn();
+        submitted.current = false;
+      };
+      const duplicate = editingId ? undefined : findTransferSmsMatch(snapshot.transactions, draft);
+      if (duplicate) warnDuplicate(duplicate, commit);
+      else commit();
       return;
     }
     if (snapshot.settings.guestPreviewActive) {
@@ -265,7 +342,7 @@ export function AddTransactionScreen({
     // No account yet (fresh install, SMS not connected): create a real cash wallet rather
     // than filing the entry under a demo id that startup cleanup would delete.
     let targetAccountId = accountId;
-    if (!usableAccounts.some(a => a.id === accountId) && mode !== 'transfer') {
+    if (!usableAccounts.some(a => a.id === accountId)) {
       const now = new Date().toISOString();
       targetAccountId = `acc_wallet_${Date.now()}`;
       upsertAccount({
@@ -288,35 +365,22 @@ export function AddTransactionScreen({
       setFormError(dict.add.needAccount);
       return;
     }
-    if (mode === 'transfer' && accountId === toAccountId) {
-      hapticWarn();
-      setFormError(dict.add.sameAccount);
-      return;
-    }
-
     const amountRial = tomanToRial(toman);
-    const txDate = isoForJalaliDayKey(dayKey);
-    const isTransfer = mode === 'transfer';
     const isIncome = mode === 'income';
-    const type: TransactionType = isTransfer ? 'transfer' : isIncome ? 'deposit' : 'purchase';
-    const direction = isTransfer ? 'internal' : isIncome ? 'in' : 'out';
-    const resolvedCategory: CategoryId = isTransfer ? 'transfer' : isIncome ? 'income' : categoryId;
+    const type: TransactionType = isIncome ? 'deposit' : 'purchase';
+    const direction = isIncome ? 'in' : 'out';
+    const resolvedCategory: CategoryId = isIncome ? 'income' : categoryId;
 
     const resolvedMerchant = isIncome
       ? dict.add.incomeSources[incomeSource]
       : merchant.trim() || undefined;
 
-    const mk = (
-      id: string,
-      acc: string,
-      dir: 'in' | 'out' | 'internal',
-      extra?: { type?: TransactionType; direction?: 'in' | 'out' | 'internal' },
-    ) => ({
-      id,
+    const tx: Transaction = {
+      id: `tx_${Date.now()}`,
       userId: snapshot.profile.id,
-      accountId: acc,
+      accountId: targetAccountId,
       type,
-      direction: dir,
+      direction,
       amountRial,
       currency: 'IRR' as const,
       merchant: resolvedMerchant,
@@ -330,47 +394,31 @@ export function AddTransactionScreen({
         amountRial,
         date: txDate,
         source: 'manual',
-        normalizedText: `${resolvedMerchant ?? ''}:${acc}:${dir}`,
+        normalizedText: `${resolvedMerchant ?? ''}:${targetAccountId}:${direction}`,
       }),
       confidence: 1,
       isConfirmed: true,
       needsReview: false,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      ...extra,
-    });
-
-    const stamp = Date.now();
-    const txs = isTransfer
-      ? [
-          mk(`tx_${stamp}_out`, accountId, 'out', { direction: 'out', type: 'withdrawal' }),
-          mk(`tx_${stamp}_in`, toAccountId, 'in', { direction: 'in', type: 'deposit' }),
-        ]
-      : [mk(`tx_${stamp}`, targetAccountId, direction)];
-    const commit = () => {
-      txs.forEach(tx => add(tx, { allowDuplicate: true }));
-      hapticSuccess();
-      Keyboard.dismiss();
-      setSavedIds(txs.map(tx => tx.id));
+      createdAt: savedAt.toISOString(),
+      updatedAt: savedAt.toISOString(),
     };
-    // Checked up front for every leg, so a transfer is never half-saved.
-    const duplicate = txs.map(tx => findSmsDuplicateOf(snapshot.transactions, tx)).find(Boolean);
-    if (!duplicate) {
-      commit();
-      return;
-    }
-    hapticWarn();
-    appAlert(
-      dict.add.duplicateTitle,
-      interpolate(dict.add.duplicateBody, {
-        amount: formatTomanFromRial(duplicate.amountRial),
-        date: toJalaliLabel(duplicate.transactionDate),
-      }),
-      [
-        { text: dict.common.cancel, style: 'cancel' },
-        { text: dict.add.saveAnyway, onPress: commit },
-      ],
-    );
+    const commit = () => {
+      if (submitted.current) return;
+      submitted.current = true;
+      try {
+        if (add(tx, { allowDuplicate: true })) {
+          finishSave(tx.id);
+          return;
+        }
+      } catch {
+        // A failed write can be retried with the same form values.
+      }
+      submitted.current = false;
+      setFormError(dict.add.saveFailed);
+    };
+    const duplicate = findSmsDuplicateOf(snapshot.transactions, tx);
+    if (duplicate) warnDuplicate(duplicate, commit);
+    else commit();
   };
 
   const chip = (label: string, on: boolean, onPress: () => void, key?: string) => (
@@ -391,8 +439,8 @@ export function AddTransactionScreen({
     </PressScale>
   );
 
-  const saveText = amountToman
-    ? `${saveLabel} · ${formatTomanFromRial(tomanToRial(amountToman))} ${dict.common.toman}`
+  const saveText = hasAmount
+    ? `${saveLabel} · ${formatTomanLabel(amountRialPreview, { displayCurrency })}`
     : dict.add.enterAmountFirst;
   // Details hold text fields; the keypad steps aside so nothing slides under the glass.
   const keypadVisible = keyboardInset === 0 && !showDetails;
@@ -416,20 +464,21 @@ export function AddTransactionScreen({
                 <X color={colors.text} size={20} strokeWidth={2} />
               </GlassPanel>
             </PressScale>
-            <AppText style={[styles.title, { color: colors.text }]}>{dict.add.screenTitle}</AppText>
-            <PressScale
+            <AppText style={[styles.title, { color: colors.text }]}>{editingId ? dict.add.editTransfer : dict.add.screenTitle}</AppText>
+            {editingId ? <View style={styles.iconBtn} /> : <PressScale
               onPress={() => navigation.replace('VoiceEntry')}
               accessibilityRole="button"
               accessibilityLabel={dict.voiceEntry.a11yMic}>
               <View style={[styles.brandTile, { backgroundColor: colors.primary }]}>
                 <Mic color={colors.onPrimary} size={20} strokeWidth={2} />
               </View>
-            </PressScale>
+            </PressScale>}
           </View>
 
           {isReceipt ? <AlertBanner tone="info" message={dict.add.receiptHint} /> : null}
+          {editingId && !original ? <AlertBanner tone="warn" message={dict.add.transferUnavailable} /> : null}
 
-          <GlassPanel radius={999} style={styles.segment} accessibilityRole="tablist">
+          {!editingId ? <GlassPanel radius={999} style={styles.segment} accessibilityRole="tablist">
             {modes.map(item => {
               const on = mode === item.id;
               return (
@@ -449,7 +498,7 @@ export function AddTransactionScreen({
                 </PressScale>
               );
             })}
-          </GlassPanel>
+          </GlassPanel> : null}
 
           <PressScale
             onPress={() => setShowDetails(false)}
@@ -457,21 +506,21 @@ export function AddTransactionScreen({
             <GlassPanel radius={30} style={styles.amountCard} accessibilityLiveRegion="polite">
               <View style={styles.amountRow}>
                 <AppText style={[styles.unit, { color: colors.textSecondary }]}>
-                  {dict.common.toman}
+                  {displayCurrency === 'IRT' ? dict.common.toman : dict.common.rial}
                 </AppText>
                 <View style={[styles.caret, { backgroundColor: colors.text }]} />
                 <AppText
-                  style={[styles.amount, { color: amountToman ? tone : colors.textMuted }]}
+                  style={[styles.amount, { color: hasAmount ? tone : colors.textMuted }]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
                   accessibilityLabel={dict.transactions.amount}>
-                  {amountToman
-                    ? formatTomanFromRial(tomanToRial(amountToman))
+                  {hasAmount
+                    ? formatTomanFromRial(amountRialPreview, { displayCurrency })
                     : toPersianDigits('0')}
                 </AppText>
               </View>
               <AppText style={[styles.words, { color: colors.textSecondary }]}>
-                {amountToman ? amountWords : dict.add.amountHint}
+                {hasAmount ? (displayCurrency === 'IRT' ? amountWords : null) : dict.add.amountHint}
               </AppText>
             </GlassPanel>
           </PressScale>
@@ -514,14 +563,17 @@ export function AddTransactionScreen({
               <GlassPanel strong radius={16} style={styles.metaPill}>
                 <AppText style={[styles.metaText, { color: colors.text }]} numberOfLines={1}>
                   <AppText style={styles.metaStrong}>
-                    {account?.name ?? dict.add.pickAccount}
+                    {mode === 'transfer' ? interpolate(dict.add.transferAccounts, {
+                      from: account?.name ?? dict.add.fromAccount,
+                      to: destination?.name ?? dict.add.toAccount,
+                    }) : account?.name ?? dict.add.pickAccount}
                   </AppText>
-                  {balanceAfterRial != null ? (
+                  {mode !== 'transfer' && balanceAfterRial != null ? (
                     <AppText style={{ color: colors.textMuted }}>
                       {' · '}
                       {dict.add.balanceAfter}{' '}
                       <AppText style={[styles.metaStrong, { color: colors.text }]}>
-                        {formatTomanFromRial(balanceAfterRial)}
+                        {snapshot.settings.hideBalances ? '••••' : formatTomanLabel(balanceAfterRial, { sign: balanceAfterRial < 0 })}
                       </AppText>
                     </AppText>
                   ) : null}
@@ -590,6 +642,7 @@ export function AddTransactionScreen({
                 selectedId={accountId}
                 onSelect={id => {
                   clearError();
+                  if (mode === 'transfer' && id === toAccountId) setToAccountId(accountId);
                   setAccountId(id);
                 }}
               />
@@ -686,10 +739,10 @@ export function AddTransactionScreen({
           <PressScale
             onPress={save}
             accessibilityRole="button"
-            accessibilityState={{ disabled: !amountToman }}
+            accessibilityState={{ disabled: !hasAmount }}
             style={[
               styles.saveBtn,
-              { backgroundColor: colors.primary, opacity: amountToman ? 1 : 0.4 },
+              { backgroundColor: colors.primary, opacity: hasAmount ? 1 : 0.4 },
             ]}>
             <Check color={colors.onPrimary} size={20} strokeWidth={2.6} />
             <AppText style={[styles.saveText, { color: colors.onPrimary }]} numberOfLines={1}>
@@ -698,7 +751,7 @@ export function AddTransactionScreen({
           </PressScale>
         </View>
 
-        {savedIds ? (
+        {savedId ? (
           <View style={styles.sheetBackdrop}>
             <GlassPanel
               radius={32}
@@ -713,9 +766,12 @@ export function AddTransactionScreen({
                 {dict.add.saved}
               </AppText>
               <AppText style={[styles.sheetLine, { color: colors.textSecondary }]}>
-                {formatTomanFromRial(tomanToRial(amountToman ?? 0))} {dict.common.toman} ·{' '}
+                {formatTomanLabel(tomanToRial(amountToman ?? 0), { displayCurrency: 'IRT' })} ·{' '}
                 {mode === 'expense' ? dict.categories[categoryId] : saveLabel} ·{' '}
-                {account?.name ?? ''}
+                {mode === 'transfer' ? interpolate(dict.add.transferAccounts, {
+                  from: account?.name ?? dict.add.fromAccount,
+                  to: destination?.name ?? dict.add.toAccount,
+                }) : account?.name ?? ''}
               </AppText>
               <View style={styles.sheetActions}>
                 <PressScale style={styles.flex} onPress={undoSave}>

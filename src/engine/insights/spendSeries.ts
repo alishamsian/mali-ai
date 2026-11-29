@@ -1,6 +1,7 @@
 import type { Transaction } from '../../types/finance';
-import { isExpenseLike } from './analytics';
-import { isoForJalaliDayKey, jalaliDayKey, shiftJalaliDayKey } from '../../utils/dates/jalali';
+import { expenseDeltaRial, netExpenseRial } from './analytics';
+import { jalaliDayKey, shiftJalaliDayKey, toJalaliYmd } from '../../utils/dates/jalali';
+import { financialMonthStart, localDaysBetween, sameTimeInMonth, transactionsInPeriod, type FinancialMonthSettings } from './monthPeriod';
 
 export const JALALI_MONTHS = [
   'فروردین',
@@ -15,6 +16,11 @@ export const JALALI_MONTHS = [
   'دی',
   'بهمن',
   'اسفند',
+] as const;
+
+const GREGORIAN_MONTHS = [
+  'ژانویه', 'فوریه', 'مارس', 'آوریل', 'مه', 'ژوئن',
+  'ژوئیه', 'اوت', 'سپتامبر', 'اکتبر', 'نوامبر', 'دسامبر',
 ] as const;
 
 const WEEKDAYS = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'] as const;
@@ -45,20 +51,39 @@ export interface SpendSeries {
 function expenseByDay(transactions: Transaction[]): Map<string, number> {
   const map = new Map<string, number>();
   for (const tx of transactions) {
-    if (!isExpenseLike(tx)) {
+    const delta = expenseDeltaRial(tx);
+    if (delta === 0) {
       continue;
     }
     const key = jalaliDayKey(tx.transactionDate);
-    map.set(key, (map.get(key) ?? 0) + tx.amountRial);
+    map.set(key, (map.get(key) ?? 0) + delta);
   }
   return map;
 }
 
-/** Saturday-first week (Iranian week) containing `todayKey`, compared with the week before. */
-export function weekSpendSeries(transactions: Transaction[], todayKey: string): SpendSeries {
-  const byDay = expenseByDay(transactions);
+/** Saturday-first week compared with the week before, at the same local time. */
+export function weekSpendSeries(
+  transactions: Transaction[],
+  now: Date,
+): SpendSeries & { currentTransactions: Transaction[]; previousTransactions: Transaction[] } {
+  const todayKey = jalaliDayKey(now);
   // JS getDay: Sun=0 … Sat=6 → Sat=0 … Fri=6
-  const todayIndex = (new Date(isoForJalaliDayKey(todayKey)).getDay() + 1) % 7;
+  const todayIndex = (now.getDay() + 1) % 7;
+  const midnightWithOffset = (offset: number) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+  const start = midnightWithOffset(-todayIndex);
+  const end = midnightWithOffset(7 - todayIndex);
+  const previousStart = midnightWithOffset(-todayIndex - 7);
+  const previousAsOf = new Date(now);
+  previousAsOf.setDate(now.getDate() - 7);
+  const currentTransactions = transactionsInPeriod(transactions, start, end, now);
+  const previousWeek = transactionsInPeriod(transactions, previousStart, start);
+  const previousTransactions = transactionsInPeriod(previousWeek, previousStart, start, previousAsOf);
+  const currentByDay = expenseByDay(currentTransactions);
+  const previousByDay = expenseByDay(previousWeek);
+  const previousDayStart = midnightWithOffset(-7);
+  const previousDayEnd = midnightWithOffset(-6);
+  const comparableDay = netExpenseRial(transactionsInPeriod(previousTransactions, previousDayStart, previousDayEnd));
   const points: SpendPoint[] = WEEKDAYS.map((label, i) => {
     const key = shiftJalaliDayKey(todayKey, i - todayIndex);
     const day = Number(key.split('-')[2]);
@@ -66,51 +91,58 @@ export function weekSpendSeries(transactions: Transaction[], todayKey: string): 
       label,
       sub: String(day),
       name: WEEKDAY_NAMES[i],
-      current: i <= todayIndex ? byDay.get(key) ?? 0 : null,
-      previous: byDay.get(shiftJalaliDayKey(key, -7)) ?? 0,
+      current: i <= todayIndex ? Math.max(0, currentByDay.get(key) ?? 0) : null,
+      previous: i === todayIndex
+        ? comparableDay
+        : Math.max(0, previousByDay.get(shiftJalaliDayKey(key, -7)) ?? 0),
     };
   });
-  return summarize(points, todayIndex);
+  return {
+    points, todayIndex, currentTransactions, previousTransactions,
+    currentTotal: netExpenseRial(currentTransactions),
+    previousToDate: netExpenseRial(previousTransactions),
+  };
 }
 
-/** Last `count` Jalali months ending with this one, each against the same month a year earlier. */
+export function financialMonthLabel(start: Date, settings: FinancialMonthSettings) {
+  if (settings.calendar === 'gregorian') {
+    return { month: GREGORIAN_MONTHS[start.getMonth()], year: start.getFullYear(), day: start.getDate() };
+  }
+  const { year, month, day } = toJalaliYmd(start.toISOString());
+  return { month: JALALI_MONTHS[month - 1], year, day };
+}
+
+/** Last `count` financial months, each against the same month a year earlier. */
 export function monthsSpendSeries(
   transactions: Transaction[],
-  todayKey: string,
+  now: Date,
+  settings: FinancialMonthSettings = {},
   count = 6,
 ): SpendSeries {
-  const byMonth = new Map<string, number>();
-  for (const [day, rial] of expenseByDay(transactions)) {
-    const month = day.slice(0, 7);
-    byMonth.set(month, (byMonth.get(month) ?? 0) + rial);
-  }
-  const [year, month] = todayKey.split('-').map(Number);
+  const periodStart = (offset: number) => financialMonthStart({ settings }, now, offset);
+  let end = periodStart(1 - count);
+  let previousEnd = periodStart(1 - count - 12);
   const points: SpendPoint[] = [];
-  for (let back = count - 1; back >= 0; back -= 1) {
-    const absolute = year * 12 + (month - 1) - back;
-    const y = Math.floor(absolute / 12);
-    const m = (absolute % 12) + 1;
-    const key = `${y}-${String(m).padStart(2, '0')}`;
-    const prevKey = `${y - 1}-${String(m).padStart(2, '0')}`;
+  for (let offset = 1 - count; offset <= 0; offset += 1) {
+    const start = end;
+    const previousStart = previousEnd;
+    end = periodStart(offset + 1);
+    previousEnd = periodStart(offset - 11);
+    const { month, year } = financialMonthLabel(start, settings);
+    const previousAsOf = offset === 0
+      ? sameTimeInMonth(now, localDaysBetween(start, now) + 1, previousStart)
+      : undefined;
     points.push({
-      label: JALALI_MONTHS[m - 1],
+      label: month,
       sub: '',
-      name: `${JALALI_MONTHS[m - 1]} ${y}`,
-      current: byMonth.get(key) ?? 0,
-      previous: byMonth.get(prevKey) ?? 0,
+      name: `${month} ${year}`,
+      current: netExpenseRial(transactionsInPeriod(transactions, start, end, now)),
+      previous: netExpenseRial(transactionsInPeriod(transactions, previousStart, previousEnd, previousAsOf)),
     });
   }
-  return summarize(points, count - 1);
-}
-
-function summarize(points: SpendPoint[], todayIndex: number): SpendSeries {
-  let currentTotal = 0;
-  let previousToDate = 0;
-  points.forEach((p, i) => {
-    currentTotal += p.current ?? 0;
-    if (i <= todayIndex) {
-      previousToDate += p.previous;
-    }
-  });
-  return { points, todayIndex, currentTotal, previousToDate };
+  return {
+    points, todayIndex: count - 1,
+    currentTotal: points.reduce((sum, point) => sum + (point.current ?? 0), 0),
+    previousToDate: points.reduce((sum, point) => sum + point.previous, 0),
+  };
 }

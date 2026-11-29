@@ -1,5 +1,9 @@
 import type { CategoryId, MonthlySnapshot, Transaction } from '../../types/finance';
 
+export function isTransferLike(tx: Pick<Transaction, 'direction' | 'transferId'>): boolean {
+  return tx.direction === 'internal' || Boolean(tx.transferId);
+}
+
 /**
  * Money that left you. Only moves between your own accounts are left out: a paired
  * transfer (transferId) or a manual one (direction 'internal'). A card-to-card payment
@@ -24,6 +28,17 @@ export function isRefund(tx: Transaction): boolean {
   );
 }
 
+export function expenseDeltaRial(tx: Transaction): number {
+  if (isExpenseLike(tx)) {
+    return tx.amountRial;
+  }
+  return isRefund(tx) ? -tx.amountRial : 0;
+}
+
+export function netExpenseRial(transactions: Transaction[]): number {
+  return Math.max(0, transactions.reduce((sum, tx) => sum + expenseDeltaRial(tx), 0));
+}
+
 export function monthlyTotals(transactions: Transaction[]): MonthlySnapshot {
   let incomeRial = 0;
   let expenseRial = 0;
@@ -42,12 +57,10 @@ export function monthlyTotals(transactions: Transaction[]): MonthlySnapshot {
       transferRial += tx.amountRial;
       continue;
     }
-    if (isRefund(tx)) {
-      expenseRial -= tx.amountRial;
-    } else if (isIncomeLike(tx)) {
+    if (isIncomeLike(tx)) {
       incomeRial += tx.amountRial;
-    } else if (isExpenseLike(tx)) {
-      expenseRial += tx.amountRial;
+    } else {
+      expenseRial += expenseDeltaRial(tx);
     }
   }
   expenseRial = Math.max(0, expenseRial);
@@ -59,10 +72,9 @@ export function monthlyTotals(transactions: Transaction[]): MonthlySnapshot {
 export function categoryTotals(transactions: Transaction[]): Record<CategoryId, number> {
   const out = {} as Record<CategoryId, number>;
   for (const tx of transactions) {
-    if (isRefund(tx)) {
-      out[tx.categoryId] = (out[tx.categoryId] ?? 0) - tx.amountRial;
-    } else if (isExpenseLike(tx)) {
-      out[tx.categoryId] = (out[tx.categoryId] ?? 0) + tx.amountRial;
+    const delta = expenseDeltaRial(tx);
+    if (delta !== 0) {
+      out[tx.categoryId] = (out[tx.categoryId] ?? 0) + delta;
     }
   }
   // A refund larger than what was spent in its category this period floors at zero.

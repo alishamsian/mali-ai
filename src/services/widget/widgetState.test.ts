@@ -31,4 +31,13 @@ describe('buildWidgetState', () => {
     const state = buildWidgetState({ ...base, settings: { ...base.settings, hideBalances: true }, transactions: [spend('t', 1_000)] }, now);
     expect(state.amount).toBe('••••');
   });
+
+  it.each(['hideBalances', 'appLockEnabled'] as const)('hides the widget amounts and budget ratio with %s', flag => {
+    const base = emptySnapshot('u');
+    base.settings[flag] = true;
+    base.budgets = [{ id: 'b', userId: 'u', period: 'monthly', year: 2026, totalLimitRial: 30_000_000, createdAt: now.toISOString() }];
+    base.transactions = [spend('t', 20_000_000)];
+    const result = buildWidgetState(base, now);
+    expect(result).toMatchObject({ amount: '••••', today: '••••', month: '••••', sub: '', progress: -1 });
+  });
 });

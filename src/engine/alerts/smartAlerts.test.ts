@@ -1,6 +1,7 @@
 import { emptySnapshot } from '../../database/schema/snapshot';
 import type { Transaction } from '../../types/finance';
 import { armedKey, buildSmartAlerts } from './smartAlerts';
+import { fa } from '../../i18n/fa';
 
 const allOn = { transactions: true, assets: true, budgets: true, goals: true, system: true };
 // Wednesday 2026-10-28, 10:00 Tehran.
@@ -35,10 +36,26 @@ function input(patch: Partial<ReturnType<typeof emptySnapshot>> = {}) {
 }
 
 describe('buildSmartAlerts', () => {
+  it.each(['hideBalances', 'appLockEnabled'] as const)('redacts all alert content when %s is enabled', flag => {
+    const snap = input({
+      transactions: [tx('over', 2_000_000, 0)],
+      budgets: [{ id: 'b', userId: 'u', period: 'monthly', year: 1405, totalLimitRial: 1_000_000, createdAt: now.toISOString() }],
+      budgetCategories: [{ id: 'bc', budgetId: 'b', categoryId: 'food', limitRial: 1_000_000 }],
+      cheques: [{ id: 'c', direction: 'issued', amountRial: 5_000_000, dueDate: '2026-11-02T08:00:00Z', counterparty: 'secret person', status: 'pending', createdAt: now.toISOString(), updatedAt: now.toISOString() }],
+      recurring: [{ id: 'r', userId: 'u', merchant: 'secret merchant', amountRial: 3_000_000, categoryId: 'bills', frequency: 'monthly', nextExpectedDate: '2026-11-03T08:00:00Z' }],
+    });
+    snap.settings[flag] = true;
+    const alerts = buildSmartAlerts(snap, allOn, new Set(), now);
+    expect(alerts.length).toBeGreaterThanOrEqual(4);
+    expect(alerts.every(a => a.title === fa.smartAlerts.privateTitle && a.body === fa.smartAlerts.privateBody)).toBe(true);
+    expect(alerts.some(a => a.at != null)).toBe(true);
+  });
+
   it('warns at 80% and 100% of a category budget, once each', () => {
     const snap = input({
       transactions: [tx('t1', 900_000, 0)],
       budgetCategories: [{ id: 'b', budgetId: 'b', categoryId: 'food', limitRial: 1_000_000 } as never],
+      budgets: [{ id: 'b', userId: 'u', period: 'monthly', year: 1405, totalLimitRial: 1_000_000, createdAt: now.toISOString() }],
     });
     const near = buildSmartAlerts(snap, allOn, new Set(), now).filter(a => a.key.startsWith('budget:'));
     expect(near).toHaveLength(1);
@@ -47,6 +64,27 @@ describe('buildSmartAlerts', () => {
 
     const over = buildSmartAlerts({ ...snap, transactions: [tx('t1', 1_200_000, 0)] }, allOn, new Set([near[0].key]), now);
     expect(over.find(a => a.key.startsWith('budget:'))?.key).toMatch(/:100$/);
+  });
+
+  it('deduplicates across a calendar rollover and re-arms on the configured financial start day', () => {
+    const snap = input({
+      budgets: [{ id: 'b', userId: 'u', period: 'monthly', year: 2026, totalLimitRial: 1_000_000, createdAt: now.toISOString() }],
+      budgetCategories: [{ id: 'bc', budgetId: 'b', categoryId: 'food', limitRial: 1_000_000 }],
+      transactions: [
+        { ...tx('september', 900_000, 0), transactionDate: new Date(2026, 8, 26, 9).toISOString() },
+        { ...tx('october', 900_000, 0), transactionDate: new Date(2026, 9, 25, 9).toISOString() },
+      ],
+    });
+    snap.settings.calendar = 'gregorian';
+    snap.settings.financialMonthStartDay = 25;
+    const at = (month: number, day: number, sent = new Set<string>()) =>
+      buildSmartAlerts(snap, allOn, sent, new Date(2026, month - 1, day, 12))
+        .find(alert => alert.key.startsWith('budget:'))?.key;
+    const september = at(9, 26)!;
+    expect(september).toBeTruthy();
+    expect(at(10, 1)).toBe(september);
+    expect(at(10, 1, new Set([september]))).toBeUndefined();
+    expect(at(10, 25, new Set([september]))).toBeTruthy();
   });
 
   it('flags only fresh anomalies', () => {

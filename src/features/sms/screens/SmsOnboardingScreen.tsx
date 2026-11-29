@@ -12,6 +12,7 @@ import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { withSettingsDefaults } from '../../settings/lib/settingsDefaults';
 import { connectionForBank } from '../senders/verified';
 import { requestSmsPermission } from '../native/SmsModule';
+import { startManually } from '../../onboarding/lib/startManually';
 
 export function SmsOnboardingScreen({
   navigation,
@@ -33,7 +34,6 @@ export function SmsOnboardingScreen({
     },
   }));
   const snapshot = useFinanceStore(s => s.snapshot);
-  const update = useFinanceStore(s => s.updateSettings);
   const settings = withSettingsDefaults(snapshot.settings);
   const [selected, setSelected] = useState<string | null>(null);
   const dict = t();
@@ -53,8 +53,7 @@ export function SmsOnboardingScreen({
     if (!selected) {
       return;
     }
-    await requestSmsPermission();
-    update({ smsProcessingEnabled: true });
+    await requestSmsPermission().catch(() => false);
     const conn = connectionForBank(settings, selected);
     if (conn && conn.verifiedSenders.length > 0) {
       navigation.navigate('BankSendersManage', { bankId: selected });
@@ -89,6 +88,7 @@ export function SmsOnboardingScreen({
           onSelect={setSelected}
           verifiedByBankId={verifiedByBankId}
           searchPlaceholder={dict.sms.searchBank}
+          showSmsCoverage
         />
       </View>
 
@@ -100,12 +100,15 @@ export function SmsOnboardingScreen({
         />
         <Pressable
           onPress={() => {
-            update({ smsProcessingEnabled: false });
-            navigation.navigate('Main');
+            if (settings.onboardingCompleted) {
+              navigation.goBack();
+            } else {
+              startManually(navigation);
+            }
           }}
           style={{ padding: 12 }}>
           <AppText variant="caption" style={{ textAlign: 'center' }}>
-            {dict.onboarding.skip}
+            {settings.onboardingCompleted ? dict.common.back : dict.onboarding.startManually}
           </AppText>
         </Pressable>
       </View>

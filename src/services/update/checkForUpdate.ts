@@ -1,6 +1,7 @@
 import { Linking } from 'react-native';
 import { env } from '../../app/config/env';
 import { APP_VERSION } from '../../app/config/version';
+import { DISTRIBUTION_CHANNEL } from '../../app/config/distribution';
 import { appAlert } from '../../components/ui/AppAlert';
 import { getStorageDriver } from '../../database/drivers/storageBootstrap';
 import { t, interpolate } from '../../i18n';
@@ -44,6 +45,9 @@ function validManifest(value: unknown): value is UpdateManifest {
  * offers to open its download page. HTTPS only; silent on any failure.
  */
 export async function checkForUpdate(now = Date.now()): Promise<void> {
+  if (DISTRIBUTION_CHANNEL !== 'direct') {
+    return;
+  }
   const url = env.updateManifestUrl;
   if (!url.startsWith('https://')) {
     return;

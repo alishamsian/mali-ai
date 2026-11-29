@@ -74,35 +74,29 @@ function showHome() {
   );
 }
 
-test('all asset types open their own details and quick actions open the correct entry mode', () => {
+test('the hero opens the budget, key figures open their screens, search is one tap away', () => {
   showHome();
-  fireEvent.press(screen.getByTestId('home-asset-gold'));
-  expect(mockNavigation.navigate).toHaveBeenLastCalledWith('AssetDetail', { id: 'gold' });
-  // One add entry; voice and cheques/installments are the other shortcuts.
-  fireEvent.press(screen.getByLabelText(fa.voiceEntry.a11yMic));
-  expect(mockNavigation.navigate).toHaveBeenLastCalledWith('VoiceEntry');
-  fireEvent.press(screen.getByLabelText(fa.obligations.title));
-  expect(mockNavigation.navigate).toHaveBeenLastCalledWith('Obligations');
+  fireEvent.press(screen.getByLabelText(fa.home.setBudget));
+  expect(mockNavigation.navigate).toHaveBeenLastCalledWith('Budgets');
+  fireEvent.press(screen.getByLabelText(fa.home.openWealth));
+  expect(mockNavigation.navigate).toHaveBeenLastCalledWith('Vault');
+  fireEvent.press(screen.getByLabelText(fa.search.a11y));
+  expect(mockNavigation.navigate).toHaveBeenLastCalledWith('Search');
 });
 
-test('one privacy control masks the portfolio and every asset, including gold quantity', () => {
+test('one privacy control masks every amount on Home', () => {
   showHome();
-  expect(screen.getByText('۱۳۴,۸۵۰,۰۰۰')).toBeTruthy();
-  expect(screen.getByText('۱۰ گرم')).toBeTruthy();
+  expect(screen.queryAllByLabelText('••••')).toHaveLength(0);
   act(() => {
     fireEvent.press(screen.getByLabelText(fa.home.hideAmounts));
   });
-  expect(screen.queryByText('۱۳۴,۸۵۰,۰۰۰')).toBeNull();
-  expect(screen.queryByText('۱۲,۴۵۰,۰۰۰')).toBeNull();
-  expect(screen.queryByText('۱۱۰,۰۰۰,۰۰۰')).toBeNull();
-  expect(screen.queryByText('۱۰ گرم')).toBeNull();
+  expect(screen.queryAllByLabelText('••••').length).toBeGreaterThan(1);
   expect(screen.getByLabelText(fa.home.showAmounts)).toBeTruthy();
 });
 
-test('an empty portfolio offers a real add-asset flow instead of sample balances', () => {
+test('an empty start invites connecting bank SMS instead of showing sample figures', () => {
   useFinanceStore.setState({ snapshot: emptySnapshot() });
   showHome();
-  fireEvent.press(screen.getByLabelText(fa.home.addAsset));
-  expect(mockNavigation.navigate).toHaveBeenLastCalledWith('AddWealthAsset');
-  expect(screen.queryByText('۱۳۴,۸۵۰,۰۰۰')).toBeNull();
+  expect(screen.getByText(fa.dashboard.emptyTitle)).toBeTruthy();
+  expect(screen.getByText(fa.dashboard.connectSms)).toBeTruthy();
 });

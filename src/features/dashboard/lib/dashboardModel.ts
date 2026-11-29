@@ -1,11 +1,22 @@
 import type { FinanceSnapshot } from '../../../database/schema/snapshot';
-import { monthlyTotals, isExpenseLike, isRefund } from '../../../engine/insights/analytics';
 import {
-  financialMonthStart,
-  financialMonthTransactions,
+  categoryTotals,
+  expenseDeltaRial,
+  monthlyTotals,
+} from '../../../engine/insights/analytics';
+import {
+  currentMonthWindow,
+  localDaysBetween,
+  transactionsInPeriod,
+  transactionsThrough,
 } from '../../../engine/insights/monthPeriod';
-import { currentMonthlyLimitRial } from '../../../engine/insights/safeToSpend';
+import {
+  averageRemainingBudgetRial,
+  currentMonthlyLimitRial,
+  monthlySpendAllowance,
+} from '../../../engine/insights/safeToSpend';
 import { liquidBalanceRial } from '../../../engine/obligations/dues';
+import { forecastMonthlySpending } from '../../../engine/insights/forecast';
 import { summarizeWealth } from '../../wealth/engine/portfolio';
 
 export type DashboardInput = Pick<
@@ -14,6 +25,7 @@ export type DashboardInput = Pick<
   | 'transactions'
   | 'settings'
   | 'budgets'
+  | 'budgetCategories'
   | 'netWorthHistory'
   | 'installmentPlans'
   | 'cheques'
@@ -29,8 +41,10 @@ function localDay(date: Date): string {
 
 /** Financial figures shared by the home layout; never contains presentation/demo values. */
 export function buildDashboardModel(snapshot: DashboardInput, now = new Date()) {
-  const windowStart = financialMonthStart(snapshot, now).getTime();
-  const month = monthlyTotals(financialMonthTransactions(snapshot, 0, now));
+  const window = currentMonthWindow(snapshot.settings, now);
+  const windowStart = window.start.getTime();
+  const monthTx = transactionsInPeriod(snapshot.transactions, window.start, window.end, now);
+  const month = monthlyTotals(monthTx);
   const wealth = summarizeWealth(snapshot, now);
   const cashRial = liquidBalanceRial(snapshot.accounts);
   const limit = currentMonthlyLimitRial(snapshot);
@@ -40,14 +54,12 @@ export function buildDashboardModel(snapshot: DashboardInput, now = new Date()) 
     return { key: localDay(date), date: date.toISOString(), rial: 0 };
   });
   const byDay = new Map(days.map(day => [day.key, day]));
-  for (const tx of snapshot.transactions) {
+  const actualTransactions = transactionsThrough(snapshot.transactions, now);
+  for (const tx of actualTransactions) {
     const at = new Date(tx.transactionDate);
-    if (at.getTime() > now.getTime()) {
-      continue;
-    }
     const day = byDay.get(localDay(at));
-    if (day && (isExpenseLike(tx) || isRefund(tx))) {
-      day.rial += isRefund(tx) ? -tx.amountRial : tx.amountRial;
+    if (day) {
+      day.rial += expenseDeltaRial(tx);
     }
   }
   days.forEach(day => {
@@ -60,7 +72,7 @@ export function buildDashboardModel(snapshot: DashboardInput, now = new Date()) 
     .sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
   // Change against the same point of last month (day 7 vs day 7), not the whole month:
   // a fair comparison early in the month, when most spending is still ahead.
-  const previousStart = financialMonthStart(snapshot, now, -1).getTime();
+  const previousStart = window.previousStart.getTime();
   const sameTimeLastMonth = previousStart + (now.getTime() - windowStart);
   const baseline =
     history
@@ -80,14 +92,39 @@ export function buildDashboardModel(snapshot: DashboardInput, now = new Date()) 
   if (trend.length >= 2 && trend[trend.length - 1] !== wealth.totalAssetsRial) {
     trend.push(wealth.totalAssetsRial);
   }
-  const nextStart = financialMonthStart(snapshot, now, 1).getTime();
-  const daysLeft = Math.max(1, Math.ceil((nextStart - now.getTime()) / 86_400_000));
+  const daysLeft = window.daysInMonth - window.day + 1;
   const remainingRial = limit != null ? limit - month.expenseRial : null;
+  // Running spend per day of the financial month so far: the Home chart.
+  const daily = new Array<number>(window.day).fill(0);
+  for (const tx of monthTx) {
+    const index = localDaysBetween(window.start, new Date(tx.transactionDate));
+    daily[index] += expenseDeltaRial(tx);
+  }
+  let running = 0;
+  const spendCurve = daily.map(rial => {
+    running += rial;
+    return Math.max(0, running);
+  });
+  const byCategory = categoryTotals(monthTx);
+  const categorySum = Object.values(byCategory).reduce((a, b) => a + Math.max(0, b), 0);
+  const topCategories = Object.entries(byCategory)
+    .filter(([, rial]) => rial > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([id, rial]) => ({ id, share: rial / Math.max(1, categorySum) }));
   return {
     totalAssetsRial: wealth.totalAssetsRial,
+    netWorthRial: wealth.netWorthRial,
+    monthDays: window.daysInMonth,
+    projectedRial: forecastMonthlySpending(snapshot, now).projectedRial,
+    spendCurve,
+    topCategories,
+    todayRial: days[6].rial,
+    yesterdayRial: days[5].rial,
     daysLeft,
     remainingRial,
-    perDayRial: remainingRial != null && remainingRial > 0 ? remainingRial / daysLeft : 0,
+    perDayRial: remainingRial == null ? 0 : averageRemainingBudgetRial(remainingRial, daysLeft),
+    todayLeftRial: monthlySpendAllowance(monthTx, month, window, limit, now).leftRial,
     cashRial,
     month,
     budgetRatio,
@@ -95,8 +132,7 @@ export function buildDashboardModel(snapshot: DashboardInput, now = new Date()) 
     week: days,
     trend,
     changePct,
-    recent: snapshot.transactions
-      .filter(tx => Date.parse(tx.transactionDate) <= now.getTime())
+    recent: actualTransactions
       .slice()
       .sort((a, b) => Date.parse(b.transactionDate) - Date.parse(a.transactionDate))
       .slice(0, 3),

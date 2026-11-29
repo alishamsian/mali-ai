@@ -30,7 +30,7 @@ export type IncrementalSyncResult = {
   checkpointAdvanced: boolean;
   perSenderCounts?: Record<string, number>;
   error?: string;
-  skipReason?: 'permission' | 'disabled' | 'not_android' | 'busy_joined';
+  skipReason?: 'permission' | 'disabled' | 'not_android' | 'busy_joined' | 'no_senders';
   newestSmsDate?: number;
   newestSmsId?: string;
 };
@@ -127,7 +127,7 @@ export async function runIncrementalSmsSync(
 ): Promise<IncrementalSyncResult> {
   if (inFlight) {
     const joined = await inFlight;
-    return { ...joined, skipReason: 'busy_joined' };
+    return { ...joined, skipReason: joined.skipReason ?? 'busy_joined' };
   }
 
   inFlight = executeIncrementalSmsSync(input).finally(() => {
@@ -188,14 +188,9 @@ async function executeIncrementalSmsSync(
 
   const verifiedSenders = input.verifiedSenders ?? [];
   if (verifiedSenders.length === 0) {
-    const doneEmpty: IncrementalSyncResult = {
-      ...base,
-      status: 'completed',
-      checkpointAdvanced: true,
-      completedAt: new Date().toISOString(),
-    };
-    emit(doneEmpty);
-    return doneEmpty;
+    const skipped = { ...base, status: 'skipped' as const, skipReason: 'no_senders' as const };
+    emit(skipped);
+    return skipped;
   }
 
   emit({ ...base, status: 'scanning' });
@@ -238,11 +233,13 @@ async function executeIncrementalSmsSync(
       perSenderCounts = collected.perSenderCounts;
     }
   } catch (e) {
+    const permissionRevoked = (e as { code?: string } | null)?.code === 'E_SMS_PERMISSION';
     const err = {
       ...base,
       status: 'error' as const,
       checkpointAdvanced: false,
       error: e instanceof Error ? e.message : 'inbox_read_failed',
+      skipReason: permissionRevoked ? 'permission' as const : undefined,
       completedAt: new Date().toISOString(),
     };
     emit(err);

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, Platform, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Check,
@@ -32,8 +32,10 @@ import {
   initialImportWindow,
 } from '../import/historyImport';
 import type { RootStackParamList } from '../../../app/navigation/types';
+import { startManually } from '../../onboarding/lib/startManually';
+import { hasDedicatedSmsParser } from '../pipeline/run';
 
-type Phase = 'intro' | 'denied' | 'scanning' | 'pick' | 'none' | 'importing' | 'done';
+type Phase = 'intro' | 'denied' | 'scanning' | 'detectError' | 'pick' | 'none' | 'importing' | 'paused' | 'importError' | 'done';
 type Props = NativeStackScreenProps<RootStackParamList, 'SmsSetup'>;
 
 const fa = (n: number) => toPersianDigits(n.toLocaleString('en-US'));
@@ -46,87 +48,128 @@ export function SmsSetupScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { colors } = useAppTheme();
   const dict = t().smsSetup;
+  const firstRun = useFinanceStore(s => !s.snapshot.settings.onboardingCompleted);
+  const hasReview = useFinanceStore(s => s.snapshot.unknownSms.length > 0 ||
+    s.snapshot.transactions.some(tx => tx.needsReview && !tx.isConfirmed));
   const [phase, setPhase] = useState<Phase>('intro');
   const [found, setFound] = useState<DetectedBankSender[]>([]);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [summary, setSummary] = useState({ created: 0, review: 0, banks: 0 });
+  const [pauseRequested, setPauseRequested] = useState(false);
+  const [scanDate, setScanDate] = useState(() => new Date());
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  const busy = useRef(false);
+  const pause = useRef(false);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
-
-  const enterApp = useCallback(() => {
-    if (!useFinanceStore.getState().snapshot.settings.onboardingCompleted) {
-      useFinanceStore.getState().completeOnboarding();
-    }
-    navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
-  }, [navigation]);
-
-  const scan = useCallback(async () => {
-    setPhase('scanning');
-    const detected = await detectBanksQuickly();
-    if (!alive.current) {
-      return;
-    }
-    setFound(detected);
-    setChosen(new Set(detected.map(d => d.sender)));
-    setPhase(detected.length > 0 ? 'pick' : 'none');
+    };
   }, []);
+
+  const enterApp = useCallback((openReview = false) => {
+    if (!useFinanceStore.getState().snapshot.settings.onboardingCompleted) {
+      useFinanceStore.getState().completeOnboarding(false);
+    }
+    if (openReview) {
+      navigation.reset({ index: 1, routes: [{ name: 'Main' }, { name: 'ReviewInbox' }] });
+    } else {
+      navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
+    }
+  }, [navigation]);
 
   const start = useCallback(async () => {
     if (Platform.OS !== 'android') {
-      enterApp();
+      setPhase('detectError');
       return;
     }
-    const granted = await requestSmsPermission();
-    if (!granted) {
-      setPhase('denied');
+    if (busy.current) {
       return;
     }
-    await scan();
-  }, [enterApp, scan]);
+    busy.current = true;
+    setPhase('scanning');
+    try {
+      const granted = await requestSmsPermission();
+      if (!alive.current) return;
+      if (!granted) {
+        setPhase('denied');
+        return;
+      }
+      const at = new Date();
+      const detected = await detectBanksQuickly(at.getTime());
+      if (!alive.current) return;
+      setScanDate(at);
+      setFound(detected);
+      setChosen(new Set(detected.map(d => d.sender)));
+      setPhase(detected.length > 0 ? 'pick' : 'none');
+    } catch {
+      if (alive.current) setPhase('detectError');
+    } finally {
+      busy.current = false;
+    }
+  }, []);
 
   const importAll = useCallback(async () => {
     const store = useFinanceStore.getState();
     const selected = found.filter(f => chosen.has(f.sender));
-    if (selected.length === 0) {
+    if (busy.current || selected.length === 0) {
       return;
     }
+    busy.current = true;
+    pause.current = false;
+    setPauseRequested(false);
+    setProgress({ done: 0, total: 0 });
     setPhase('importing');
-    for (const f of selected) {
-      store.verifyBankSender({ bankId: f.bankId, sender: f.sender });
-    }
-    const now = Date.now();
+    const now = scanDate.getTime();
     const senders = selected.map(f => f.sender);
-    const { currentFromMs, historyFromMs } = initialImportWindow(new Date(now));
+    const { currentFromMs, historyFromMs } = initialImportWindow(scanDate);
     // This month first, so the user is in within seconds; the two months before it
     // follow in the background (older history is a choice in settings).
-    const { created, review, total } = await importBankSms({
-      senders,
-      fromMs: currentFromMs,
-      toMs: now,
-      onProgress: (done, all) => setProgress({ done, total: all }),
-    });
-    void importInBackground({
-      senders,
-      fromMs: historyFromMs,
-      toMs: currentFromMs - 1,
-      message: t().smsSetup.fillingHistory,
-    });
-    const syncEnd = new Date(now).toISOString();
-    useFinanceStore.getState().updateSettings({
-      lastSuccessfulSmsSyncAt: syncEnd,
-      smsLastInboxAt: syncEnd,
-      lastHistoricalImportAt: syncEnd,
-    });
-    setProgress({ done: total, total });
-    setSummary({ created, review, banks: new Set(selected.map(f => f.bankId)).size });
-    setPhase('done');
-  }, [chosen, found]);
+    try {
+      for (const f of selected) {
+        store.verifyBankSender({ bankId: f.bankId, sender: f.sender });
+      }
+      const result = await importBankSms({
+        senders,
+        fromMs: currentFromMs,
+        toMs: now,
+        onProgress: (done, all) => {
+          if (alive.current) setProgress({ done, total: all });
+        },
+        shouldPause: () => pause.current || !alive.current,
+      });
+      if (!alive.current) return;
+      setSummary(prev => ({
+        created: prev.created + result.created,
+        review: prev.review + result.review,
+        banks: new Set(selected.map(f => f.bankId)).size,
+      }));
+      if (result.paused) {
+        setPhase('paused');
+        return;
+      }
+      const syncEnd = scanDate.toISOString();
+      useFinanceStore.getState().updateSettings({
+        lastSuccessfulSmsSyncAt: syncEnd,
+        smsLastInboxAt: syncEnd,
+        lastHistoricalImportAt: syncEnd,
+        lastSmsScanFailure: undefined,
+      });
+      void importInBackground({
+        senders,
+        fromMs: historyFromMs,
+        toMs: currentFromMs - 1,
+        message: dict.fillingHistory,
+      });
+      setPhase('done');
+    } catch {
+      useFinanceStore.getState().updateSettings({ lastSmsScanFailure: 'error' });
+      if (alive.current) setPhase('importError');
+    } finally {
+      busy.current = false;
+    }
+  }, [chosen, dict.fillingHistory, found, scanDate]);
 
   const styles = useThemedStyles((c, th) => ({
     scroll: {
@@ -203,9 +246,12 @@ export function SmsSetupScreen({ navigation }: Props) {
     </View>
   );
 
-  const later = (label: string = dict.later) => (
-    <Pressable onPress={enterApp} style={styles.later} accessibilityRole="button">
-      <AppText style={styles.laterText}>{label}</AppText>
+  const later = () => (
+    <Pressable
+      onPress={() => firstRun ? startManually(navigation) : enterApp()}
+      style={styles.later}
+      accessibilityRole="button">
+      <AppText style={styles.laterText}>{firstRun ? t().onboarding.startManually : dict.later}</AppText>
     </Pressable>
   );
 
@@ -259,7 +305,15 @@ export function SmsSetupScreen({ navigation }: Props) {
         return (
           <>
             {stage(Inbox, dict.scanningTitle, dict.scanningBody)}
-            {progressBar(0.5)}
+            <ActivityIndicator color={colors.primary} size="large" />
+          </>
+        );
+      case 'detectError':
+        return (
+          <>
+            {stage(Inbox, t().health.scanFailed, dict.detectErrorBody)}
+            <PrimaryButton label={dict.retry} onPress={() => void start()} />
+            {later()}
           </>
         );
       case 'pick': {
@@ -269,6 +323,10 @@ export function SmsSetupScreen({ navigation }: Props) {
         return (
           <>
             {stage(Landmark, dict.pickTitle, dict.pickBody)}
+            <AppText style={styles.body}>{interpolate(dict.importRange, {
+              from: toJalaliLabel(new Date(initialImportWindow(scanDate).historyFromMs).toISOString()),
+              to: toJalaliLabel(scanDate.toISOString()),
+            })}</AppText>
             <View style={styles.list}>
               {found.map(f => {
                 const on = chosen.has(f.sender);
@@ -292,6 +350,9 @@ export function SmsSetupScreen({ navigation }: Props) {
                       <BankEmblem bankId={f.bankId} size={40} />
                       <View style={styles.bankMain}>
                         <AppText style={styles.bankName}>{resolveBankName(f.bankId)}</AppText>
+                        <AppText style={styles.bankSub}>
+                          {hasDedicatedSmsParser(f.bankId) ? t().sms.dedicatedCoverage : t().sms.generalCoverage}
+                        </AppText>
                         <AppText style={styles.bankSub} numberOfLines={1}>
                           {[
                             f.senderDisplay,
@@ -346,18 +407,45 @@ export function SmsSetupScreen({ navigation }: Props) {
             {stage(
               Sparkles,
               dict.importingTitle,
-              interpolate(dict.importProgress, {
+              progress.total > 0 ? interpolate(dict.importProgress, {
                 done: fa(progress.done),
                 total: fa(progress.total),
-              }),
+              }) : dict.readingMessages,
             )}
-            {progressBar(progress.total > 0 ? progress.done / progress.total : 0.05)}
+            {progress.total > 0 ? progressBar(progress.done / progress.total) : (
+              <ActivityIndicator color={colors.primary} size="large" />
+            )}
+            <Pressable style={styles.later} accessibilityRole="button" disabled={pauseRequested}
+              onPress={() => {
+                pause.current = true;
+                setPauseRequested(true);
+              }}>
+              <AppText style={styles.laterText}>{pauseRequested ? dict.pausing : dict.pause}</AppText>
+            </Pressable>
+          </>
+        );
+      case 'paused':
+        return (
+          <>
+            {stage(Inbox, dict.pausedTitle, dict.pausedBody)}
+            <PrimaryButton label={dict.resume} onPress={() => void importAll()} />
+            <Pressable onPress={() => enterApp()} style={styles.later} accessibilityRole="button">
+              <AppText style={styles.laterText}>{dict.enter}</AppText>
+            </Pressable>
+          </>
+        );
+      case 'importError':
+        return (
+          <>
+            {stage(Inbox, t().health.scanFailed)}
+            <PrimaryButton label={t().health.scanAgain} onPress={() => void importAll()} />
+            {later()}
           </>
         );
       case 'done':
         return (
           <>
-            {stage(Check, dict.doneTitle, dict.doneBody)}
+            {stage(Check, dict.doneTitle, summary.created + summary.review > 0 ? dict.doneBody : dict.noNewTransactions)}
             <View style={styles.stats}>
               {[
                 [summary.created, dict.doneTx],
@@ -371,7 +459,12 @@ export function SmsSetupScreen({ navigation }: Props) {
               ))}
             </View>
             <View style={styles.spacer} />
-            <PrimaryButton label={dict.enter} onPress={enterApp} />
+            <PrimaryButton label={dict.enter} onPress={() => enterApp()} />
+            {hasReview ? (
+              <Pressable onPress={() => enterApp(true)} style={styles.later} accessibilityRole="button">
+                <AppText style={styles.laterText}>{t().sms.reviewTitle}</AppText>
+              </Pressable>
+            ) : null}
           </>
         );
     }

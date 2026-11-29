@@ -26,8 +26,8 @@ export function FilterChip({
         justifyContent: 'center',
       },
       chipOn: {
-        borderColor: colors.primary,
-        backgroundColor: glass ? colors.primary : theme.palette.primaryGlow,
+        borderColor: glass ? colors.text : colors.primary,
+        backgroundColor: glass ? colors.text : theme.palette.primaryGlow,
       },
       text: { color: glass ? colors.text : undefined },
       textOn: {

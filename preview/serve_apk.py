@@ -17,7 +17,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         if self.path.split("?", 1)[0].endswith(".apk"):
-            self.send_header("Content-Disposition", 'attachment; filename="mali-ai.apk"')
+            filename = Path(self.path.split("?", 1)[0]).name
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            self.send_header("Cache-Control", "no-store")
+        elif self.path.split("?", 1)[0].endswith("build-info.json"):
             self.send_header("Cache-Control", "no-store")
         super().end_headers()
 

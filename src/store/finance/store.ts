@@ -14,7 +14,8 @@ import { hapticSuccess } from '../../utils/haptics';
 import { isLargeTransaction, playVaultChime } from '../../utils/vaultFeedback';
 import { clearPinHash, storePinHash } from '../../services/security/pin';
 import { clearVaultToken } from '../../services/security/vault';
-import { resolveBackupInput } from '../../services/security/backup';
+import { secureRandomHex } from '../../services/security/secureRandom';
+import { checkBackupPayload, resolveBackupInput, type BackupPayload } from '../../services/security/backup';
 import { LocalFinanceDb } from '../../database/drivers/localDb';
 import { bootstrapStorage, getStorageDriver } from '../../database/drivers/storageBootstrap';
 import { FinanceRepository, bindRepository } from '../../database/repositories/financeRepository';
@@ -34,15 +35,24 @@ import type {
 } from '../../types/finance';
 import { applyTransferLinks, detectTransfers } from '../../engine/transfer/detect';
 import {
+  groupManualTransfers,
+  isTransferAccount,
+  manualTransferPair,
+  migrateManualTransfers,
+  type ManualTransferInput,
+} from '../../engine/transfer/manual';
+import {
   compactSyncQueue,
   createQueueItem,
   enqueueSync,
   mergeFlushedQueue,
 } from '../../services/sync/queue';
 import { monthlyTotals } from '../../engine/insights/analytics';
+import { findBalanceGaps, reconcileBankBalances, type BalanceGap } from '../../engine/reconcile/balanceGaps';
 import { ruleFromCorrection } from '../../engine/category/engine';
 import {
   ingestIncomingSms,
+  latestSmsBalances,
   recomputeAccountBalancesFromSms,
   type IngestSmsOptions,
   type RawSmsPayload,
@@ -64,7 +74,8 @@ import {
 import type { SenderVerificationMethod } from '../../types/finance';
 import type { Cheque, ChequeStatus, InstallmentPlan, PersonalDebt } from '../../types/obligations';
 import { flushSyncQueue } from '../../services/sync/flush';
-import { findCrossSourceDuplicate } from '../../engine/duplicate/crossSource';
+import { findCrossSourceCandidates, findCrossSourceDuplicate } from '../../engine/duplicate/crossSource';
+import { canConfirmReviewInBatch, eligibleReviewAccounts } from '../../features/sms/review/reviewAccounts';
 import { getMarketBundle } from '../../features/wealth/pricing/marketClient';
 import { appendNetWorthPoint } from '../../features/wealth/migration/migrateAccounts';
 import { revalueFromDetails } from '../../features/wealth/engine/portfolio';
@@ -105,7 +116,7 @@ function relink(snapshot: FinanceSnapshot, transactions: Transaction[]): Finance
     legacyDirections.set(link.outboundTransactionId, 'out');
     legacyDirections.set(link.inboundTransactionId, 'in');
   }
-  const normalized = transactions.map(tx => {
+  const normalized = migrateManualTransfers(transactions.map(tx => {
     if (!tx.transferId || tx.direction !== 'internal') {
       return tx;
     }
@@ -119,7 +130,7 @@ function relink(snapshot: FinanceSnapshot, transactions: Transaction[]): Finance
           type: direction === 'in' ? ('deposit' as const) : ('withdrawal' as const),
         }
       : { ...tx, needsReview: true, isConfirmed: false };
-  });
+  }));
   const links = detectTransfers(normalized, snapshot.profile.id);
   return {
     ...snapshot,
@@ -128,10 +139,13 @@ function relink(snapshot: FinanceSnapshot, transactions: Transaction[]): Finance
   };
 }
 
-function applyBalance(accounts: FinancialAccount[], tx: Transaction): FinancialAccount[] {
+function applyBalance(accounts: FinancialAccount[], tx: Transaction, affectAmount = true): FinancialAccount[] {
   return accounts.map(a => {
     if (a.id !== tx.accountId) {
       return a;
+    }
+    if (tx.balanceReconciliation || !affectAmount) {
+      return { ...a, transactionCount: a.transactionCount + 1 };
     }
     let balanceRial = a.balanceRial;
     if (typeof tx.balanceAfterRial === 'number') {
@@ -145,10 +159,13 @@ function applyBalance(accounts: FinancialAccount[], tx: Transaction): FinancialA
   });
 }
 
-function reverseBalance(accounts: FinancialAccount[], tx: Transaction): FinancialAccount[] {
+function reverseBalance(accounts: FinancialAccount[], tx: Transaction, affectAmount = true): FinancialAccount[] {
   return accounts.map(a => {
     if (a.id !== tx.accountId) {
       return a;
+    }
+    if (tx.balanceReconciliation || !affectAmount) {
+      return { ...a, transactionCount: Math.max(0, a.transactionCount - 1) };
     }
     let balanceRial = a.balanceRial;
     if (tx.direction === 'in') {
@@ -223,6 +240,18 @@ function balancesAfterEditing(
     : moved;
 }
 
+function changeTransferBalances(
+  snapshot: FinanceSnapshot, remove: Transaction[], add: Transaction[],
+): FinancialAccount[] {
+  const observations = latestSmsBalances(snapshot.transactions);
+  const affectsAmount = (tx: Transaction) =>
+    Date.parse(tx.transactionDate) > (observations.get(tx.accountId)?.dateMs ?? -Infinity);
+  const reversed = remove.reduce(
+    (accounts, tx) => reverseBalance(accounts, tx, affectsAmount(tx)), snapshot.accounts,
+  );
+  return add.reduce((accounts, tx) => applyBalance(accounts, tx, affectsAmount(tx)), reversed);
+}
+
 function syncDisplayCurrency(settings: UserSettings) {
   const normalized = withSettingsDefaults(settings);
   setDisplayCurrencyPreference(normalized.displayCurrency ?? 'IRT');
@@ -244,17 +273,77 @@ function liveSnapshot(get: () => FinanceState): FinanceSnapshot {
   return smsBatchWorking ?? get().snapshot;
 }
 
+function refreshBalanceCorrections(snapshot: FinanceSnapshot): FinanceSnapshot {
+  if (!snapshot.transactions.some(tx => tx.balanceReconciliation)) {
+    return snapshot;
+  }
+  const { effectiveAmounts } = reconcileBankBalances(snapshot.transactions);
+  let { accounts, syncQueue } = snapshot;
+  const now = new Date().toISOString();
+  let changed = false;
+  const transactions: Transaction[] = [];
+  for (const tx of snapshot.transactions) {
+    const effective = effectiveAmounts.get(tx.id);
+    if (effective == null || effective === tx.amountRial) {
+      transactions.push(tx);
+      continue;
+    }
+    changed = true;
+    if (effective === 0) {
+      accounts = reverseBalance(accounts, tx);
+      syncQueue = enqueueSync(syncQueue, createQueueItem('transactions', tx.id, 'delete', { id: tx.id }));
+      continue;
+    }
+    const updated = { ...tx, amountRial: effective, updatedAt: now };
+    transactions.push(updated);
+    syncQueue = enqueueSync(syncQueue, createQueueItem('transactions', tx.id, 'upsert', updated));
+  }
+  return changed ? { ...snapshot, accounts, transactions, syncQueue } : snapshot;
+}
+
 /**
  * Full persist. During an SMS batch it also replaces the working copy, so a user action
  * taken mid-sync survives the batch's final write instead of being overwritten by it.
  */
-function persistSet(set: (partial: Partial<FinanceState>) => void, snapshot: FinanceSnapshot) {
+function persistSet(
+  set: (partial: Partial<FinanceState>) => void,
+  snapshot: FinanceSnapshot,
+  rememberPrevious = false,
+) {
+  if (snapshot.transactions !== useFinanceStore.getState().snapshot.transactions) {
+    snapshot = refreshBalanceCorrections(snapshot);
+  }
+  if (rememberPrevious) {
+    requireDb().replaceWithRestorePoint(snapshot);
+  } else {
+    requireDb().save(snapshot);
+  }
   if (isSmsBatching()) {
     smsBatchWorking = snapshot;
   }
   syncDisplayCurrency(snapshot.settings);
-  requireDb().save(snapshot);
   set({ snapshot });
+}
+
+function commitTransferRows(
+  set: (partial: Partial<FinanceState>) => void,
+  snapshot: FinanceSnapshot,
+  before: Transaction[],
+  after: Transaction[],
+): boolean {
+  const accounts = changeTransferBalances(snapshot, before, after);
+  const affected = new Set([...before, ...after].map(tx => tx.accountId));
+  if (accounts.some(account => affected.has(account.id) && !Number.isSafeInteger(account.balanceRial))) {
+    return false;
+  }
+  const replaced = new Set(before.map(tx => tx.id));
+  const transactions = [...after, ...snapshot.transactions.filter(tx => !replaced.has(tx.id))];
+  const deleting = after.length === 0;
+  const syncQueue = (deleting ? before : after).reduce((queue, tx) =>
+    enqueueSync(queue, createQueueItem('transactions', tx.id, deleting ? 'delete' : 'upsert',
+      deleting ? { id: tx.id } : tx)), snapshot.syncQueue);
+  persistSet(set, { ...relink(snapshot, transactions), accounts, syncQueue });
+  return true;
 }
 
 /** During batch: write working copy only. Outside: full persist. */
@@ -298,6 +387,11 @@ function finishSmsBatchInternal(
   });
 }
 
+type BackupCommitResult = { ok: true } | { ok: false; error: string };
+type TransferCommitResult =
+  | { ok: true; transactionId: string }
+  | { ok: false; error: 'amount' | 'account' | 'same-account' | 'date' | 'missing' };
+
 interface FinanceState {
   snapshot: FinanceSnapshot;
   hydrated: boolean;
@@ -314,15 +408,20 @@ interface FinanceState {
   wipeAllData: () => Promise<void>;
   persist: () => void;
   toggleHideBalances: () => void;
-  completeOnboarding: () => void;
+  completeOnboarding: (showGuestPreview?: boolean) => void;
   /**
    * Returns false when a manual entry was not added because it duplicates an SMS
    * transaction; pass allowDuplicate after the user confirms it is a separate one.
    */
   addTransaction: (tx: Transaction, options?: { allowDuplicate?: boolean }) => boolean;
-  deleteTransaction: (id: string) => void;
+  saveManualTransfer: (draft: ManualTransferInput, transferId?: string) => TransferCommitResult;
+  reconcileBalanceGap: (expected: BalanceGap) => string | null;
+  deleteTransaction: (id: string) => Transaction[];
+  restoreDeletedTransactions: (rows: Transaction[]) => boolean;
   updateTransaction: (id: string, patch: Partial<Transaction>) => void;
   confirmTransaction: (id: string) => void;
+  confirmReviewBatch: (ids: string[]) => { count: number; undo: () => boolean };
+  moveReviewedSms: (id: string, accountId: string) => (() => boolean) | undefined;
   recategorizeTransaction: (id: string, categoryId: CategoryId) => void;
   /** Moves every transaction from this merchant to the category; returns how many changed. */
   recategorizeMerchant: (merchant: string, categoryId: CategoryId) => number;
@@ -372,6 +471,7 @@ interface FinanceState {
   removeBankSender: (bankId: string, sender: string) => void;
   runIncrementalSmsSync: () => Promise<IncrementalSyncResult>;
   dismissUnknown: (id: string) => void;
+  restoreUnknown: (item: UnknownSmsRecord) => void;
   clearUnknownSms: () => void;
   dismissFirstSmsWin: () => void;
   dismissGuestPreview: () => void;
@@ -386,7 +486,10 @@ interface FinanceState {
     previous: FinanceSnapshot['rules'][number] | undefined,
   ) => void;
   flushCloud: () => Promise<void>;
-  importBackupJson: (raw: string, password?: string) => { ok: true } | { ok: false; error: string };
+  backupRestorePointAvailable: boolean;
+  importBackupJson: (raw: string, password?: string) => BackupCommitResult;
+  restorePreparedBackup: (data: BackupPayload) => BackupCommitResult;
+  undoBackupRestore: () => BackupCommitResult;
   refreshWealthPrices: () => Promise<number>;
   /** After cloud sign-in: queue every account and transaction for upload. */
   enqueueFullUpload: () => void;
@@ -402,6 +505,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   hydrated: false,
   storageError: null,
   smsSync: { status: 'idle', mode: null },
+  backupRestorePointAvailable: false,
   hydrate: () => {
     if (get().hydrated) {
       return Promise.resolve();
@@ -473,7 +577,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
           accentId: withGuest.settings.accentId,
         });
         pushVerifiedSendersToNative(withGuest.settings);
-        set({ hydrated: true });
+        set({ hydrated: true, backupRestorePointAvailable: db.hasRestorePoint() });
       })().finally(() => {
         hydrating = null;
       });
@@ -498,7 +602,9 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       // nav storage optional before bootstrap edge cases
     }
     const fresh = emptySnapshot(get().snapshot.profile.id);
+    requireDb().clearRestorePoint();
     persistSet(set, fresh);
+    set({ backupRestorePointAvailable: false });
     applyUserTheme({ theme: fresh.settings.theme, accentId: fresh.settings.accentId });
   },
   toggleHideBalances: () => {
@@ -508,19 +614,27 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       settings: { ...snapshot.settings, hideBalances: !snapshot.settings.hideBalances },
     });
   },
-  completeOnboarding: () => {
-    const snapshot = liveSnapshot(get);
-    let next = {
+  completeOnboarding: (showGuestPreview = true) => {
+    const current = liveSnapshot(get);
+    const snapshot = showGuestPreview ? current : clearGuestPreview(current);
+    let next: FinanceSnapshot = {
       ...snapshot,
-      settings: { ...snapshot.settings, onboardingCompleted: true },
+      settings: {
+        ...snapshot.settings,
+        onboardingCompleted: true,
+        guestPreviewDismissed: !showGuestPreview || snapshot.settings.guestPreviewDismissed,
+      },
     };
-    if (shouldOfferGuestPreview(next)) {
+    if (showGuestPreview && shouldOfferGuestPreview(next)) {
       next = applyGuestPreview(next);
     }
     persistSet(set, next);
   },
   addTransaction: (tx: Transaction, options) => {
     const snapshot = liveSnapshot(get);
+    if (tx.manualTransferId) {
+      return false;
+    }
     if (!options?.allowDuplicate && findSmsDuplicateOf(snapshot.transactions, tx)) {
       return false;
     }
@@ -558,29 +672,144 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     });
     return true;
   },
+  saveManualTransfer: (draft, existingId) => {
+    const snapshot = liveSnapshot(get);
+    const { sourceAccountId, destinationAccountId, amountRial, transactionDate, notes, merchant } = draft;
+    if (!Number.isSafeInteger(amountRial) || amountRial <= 0) {
+      return { ok: false, error: 'amount' };
+    }
+    if (sourceAccountId === destinationAccountId) {
+      return { ok: false, error: 'same-account' };
+    }
+    const accountIds = new Set(snapshot.accounts.filter(isTransferAccount).map(account => account.id));
+    if (!accountIds.has(sourceAccountId) || !accountIds.has(destinationAccountId)) {
+      return { ok: false, error: 'account' };
+    }
+    const date = Date.parse(transactionDate);
+    if (!Number.isFinite(date) || date > Date.now()) {
+      return { ok: false, error: 'date' };
+    }
+    const before = existingId ? manualTransferPair(
+      snapshot.transactions.filter(tx => tx.manualTransferId === existingId),
+    ) : undefined;
+    if (existingId && !before) {
+      return { ok: false, error: 'missing' };
+    }
+    const pairId = existingId ?? `mt_${secureRandomHex(16)}`;
+    const at = new Date().toISOString();
+    const legs: Transaction[] = (['out', 'in'] as const).map((direction, index) => {
+      const previous = before?.[index];
+      const id = previous?.id ?? `tx_${pairId}_${direction}`;
+      return {
+        id,
+        userId: snapshot.profile.id,
+        accountId: direction === 'out' ? sourceAccountId : destinationAccountId,
+        amountRial,
+        currency: 'IRR',
+        type: direction === 'out' ? 'withdrawal' : 'deposit',
+        direction,
+        transactionDate: new Date(date).toISOString(),
+        categoryId: 'transfer',
+        manualTransferId: pairId,
+        transferId: pairId,
+        source: 'manual',
+        fingerprint: previous?.fingerprint ?? id,
+        merchant: merchant?.trim() || undefined,
+        notes: notes?.trim() || undefined,
+        confidence: 1,
+        isConfirmed: true,
+        needsReview: false,
+        createdAt: previous?.createdAt ?? at,
+        updatedAt: at,
+      };
+    });
+    if (!commitTransferRows(set, snapshot, before ?? [], legs)) {
+      return { ok: false, error: 'amount' };
+    }
+    return { ok: true, transactionId: legs[0].id };
+  },
+  reconcileBalanceGap: expected => {
+    const snapshot = liveSnapshot(get);
+    const gap = findBalanceGaps(snapshot.transactions).find(
+      item => item.accountId === expected.accountId &&
+        item.fromTransactionId === expected.fromTransactionId &&
+        item.toTransactionId === expected.toTransactionId &&
+        item.gapRial === expected.gapRial,
+    );
+    if (!gap || !snapshot.accounts.some(account => account.id === gap.accountId)) {
+      return null;
+    }
+    const at = new Date().toISOString();
+    const id = `reconcile_${Date.now()}_${snapshot.transactions.length}_${gap.toTransactionId}`;
+    const income = gap.gapRial > 0;
+    return get().addTransaction({
+      id,
+      userId: snapshot.profile.id,
+      accountId: gap.accountId,
+      balanceReconciliation: {
+        fromTransactionId: gap.fromTransactionId,
+        toTransactionId: gap.toTransactionId,
+      },
+      type: income ? 'deposit' : 'purchase',
+      direction: income ? 'in' : 'out',
+      categoryId: income ? 'income' : 'other',
+      amountRial: Math.abs(gap.gapRial),
+      currency: 'IRR',
+      transactionDate: gap.toDate,
+      source: 'manual',
+      fingerprint: id,
+      confidence: 1,
+      isConfirmed: true,
+      needsReview: false,
+      createdAt: at,
+      updatedAt: at,
+    }, { allowDuplicate: true }) ? id : null;
+  },
   deleteTransaction: id => {
     const snapshot = liveSnapshot(get);
     const tx = snapshot.transactions.find(item => item.id === id);
     if (!tx) {
-      return;
+      return [];
+    }
+    if (tx.manualTransferId) {
+      const deleted = snapshot.transactions.filter(item => item.manualTransferId === tx.manualTransferId);
+      return commitTransferRows(set, snapshot, deleted, []) ? deleted : [];
     }
     const nextTxs = snapshot.transactions.filter(item => item.id !== id);
     persistSet(set, {
       ...relink(snapshot, nextTxs),
       accounts: balancesAfterRemoving(snapshot.accounts, tx, nextTxs),
-      syncQueue: enqueueSync(
-        snapshot.syncQueue,
-        createQueueItem('transactions', id, 'delete', { id }),
-      ),
+      syncQueue: enqueueSync(snapshot.syncQueue, createQueueItem('transactions', id, 'delete', { id })),
     });
+    return [tx];
+  },
+  restoreDeletedTransactions: rows => {
+    const snapshot = liveSnapshot(get);
+    if (rows.length === 1 && !rows[0].manualTransferId) {
+      if (snapshot.transactions.some(tx => tx.id === rows[0].id)) {
+        return false;
+      }
+      return get().addTransaction(rows[0], { allowDuplicate: true });
+    }
+    const pair = manualTransferPair(rows);
+    if (!pair || !pair[0].manualTransferId || pair[0].manualTransferId !== pair[1].manualTransferId ||
+      pair.some(tx => !snapshot.accounts.some(a => a.id === tx.accountId && isTransferAccount(a))) ||
+      snapshot.transactions.some(tx => tx.manualTransferId === pair[0].manualTransferId ||
+        pair.some(row => row.id === tx.id))) {
+      return false;
+    }
+    return commitTransferRows(set, snapshot, [], pair);
   },
   updateTransaction: (id, patch) => {
     const snapshot = liveSnapshot(get);
     const before = snapshot.transactions.find(tx => tx.id === id);
-    if (!before) {
+    if (!before || before.manualTransferId) {
       return;
     }
-    const updated: Transaction = { ...before, ...patch, updatedAt: new Date().toISOString() };
+    const changes = before.balanceReconciliation
+      ? { categoryId: patch.categoryId ?? before.categoryId, notes: patch.notes ?? before.notes }
+      : patch;
+    const updated: Transaction = { ...before, ...changes, updatedAt: new Date().toISOString() };
     const transactions = snapshot.transactions.map(tx => (tx.id === id ? updated : tx));
     persistSet(set, {
       ...relink(snapshot, transactions),
@@ -594,12 +823,83 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   confirmTransaction: id => {
     get().updateTransaction(id, { isConfirmed: true, needsReview: false, confidence: 1 });
   },
+  confirmReviewBatch: ids => {
+    const selected = new Set(ids);
+    const snapshot = liveSnapshot(get);
+    const before = snapshot.transactions.filter(tx => selected.has(tx.id) && canConfirmReviewInBatch(snapshot.accounts, tx));
+    const at = new Date().toISOString();
+    const after = before.map(tx => ({ ...tx, isConfirmed: true, needsReview: false, confidence: 1, updatedAt: at }));
+    const replace = (base: FinanceSnapshot, rows: Transaction[]) => {
+      const byId = new Map(rows.map(tx => [tx.id, tx]));
+      persistSet(set, {
+        ...base,
+        transactions: base.transactions.map(tx => byId.get(tx.id) ?? tx),
+        syncQueue: rows.reduce((queue, tx) => enqueueSync(queue, createQueueItem('transactions', tx.id, 'upsert', tx)), base.syncQueue),
+      });
+    };
+    if (after.length) replace(snapshot, after);
+    return {
+      count: after.length,
+      undo: () => {
+        const live = liveSnapshot(get);
+        const byId = new Map(live.transactions.map(tx => [tx.id, tx]));
+        if (!after.length || !after.every(tx => byId.get(tx.id) === tx)) return false;
+        replace(live, before);
+        return true;
+      },
+    };
+  },
+  moveReviewedSms: (id, accountId) => {
+    const snapshot = liveSnapshot(get);
+    const before = snapshot.transactions.find(tx => tx.id === id);
+    if (!before || !eligibleReviewAccounts(snapshot.accounts, before).some(account => account.id === accountId)) {
+      return undefined;
+    }
+    const linkedDebt = snapshot.debts.some(debt => debt.settlements.some(payment => payment.transactionId === id));
+    if (before.manualTransferId || before.balanceReconciliation || before.debtId || linkedDebt) return undefined;
+    const after = { ...before, accountId, smsAccountReviewed: true, updatedAt: new Date().toISOString() };
+    const transactions = snapshot.transactions.map(tx => tx.id === id ? after : tx);
+    const previousHasAnchor = transactions.some(tx => tx.accountId === before.accountId && hasSmsBalance(tx));
+    if (hasSmsBalance(before) && !previousHasAnchor && !before.accountId.startsWith('acc_sms_')) {
+      return undefined;
+    }
+    let accounts = balancesAfterEditing(snapshot.accounts, before, after, transactions);
+    if (hasSmsBalance(before) && !previousHasAnchor) {
+      const remainingBalance = transactions
+        .filter(tx => tx.accountId === before.accountId && !tx.balanceReconciliation)
+        .reduce((balance, tx) => balance + (tx.direction === 'in' ? tx.amountRial : tx.direction === 'out' ? -tx.amountRial : 0), 0);
+      accounts = accounts.map(account => account.id === before.accountId ? { ...account, balanceRial: remainingBalance } : account);
+    }
+    persistSet(set, {
+      ...relink(snapshot, transactions),
+      accounts,
+      syncQueue: enqueueSync(snapshot.syncQueue, createQueueItem('transactions', id, 'upsert', after)),
+    });
+    const committed = liveSnapshot(get);
+    const moved = committed.transactions.find(tx => tx.id === id);
+    const affected = new Set([before.accountId, after.accountId]);
+    const afterAccounts = new Map(committed.accounts.filter(account => affected.has(account.id)).map(account => [account.id, account]));
+    const beforeAccounts = new Map(snapshot.accounts.filter(account => affected.has(account.id)).map(account => [account.id, account]));
+    return () => {
+      const live = liveSnapshot(get);
+      if (live.transactions.find(tx => tx.id === id) !== moved ||
+          ![...afterAccounts].every(([key, account]) => live.accounts.find(row => row.id === key) === account)) {
+        return false;
+      }
+      persistSet(set, {
+        ...relink(live, live.transactions.map(tx => tx.id === id ? before : tx)),
+        accounts: live.accounts.map(account => beforeAccounts.get(account.id) ?? account),
+        syncQueue: enqueueSync(live.syncQueue, createQueueItem('transactions', id, 'upsert', before)),
+      });
+      return true;
+    };
+  },
   recategorizeMerchant: (merchant, categoryId) => {
     const key = merchant.trim().toLowerCase();
     const snapshot = liveSnapshot(get);
     let changed = 0;
     const transactions = snapshot.transactions.map(tx => {
-      if (tx.merchant?.trim().toLowerCase() !== key || tx.categoryId === categoryId) {
+      if (tx.manualTransferId || tx.merchant?.trim().toLowerCase() !== key || tx.categoryId === categoryId) {
         return tx;
       }
       changed += 1;
@@ -613,6 +913,9 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   recategorizeTransaction: (id, categoryId) => {
     const snapshot = liveSnapshot(get);
     const tx = snapshot.transactions.find(item => item.id === id);
+    if (tx?.manualTransferId) {
+      return;
+    }
     get().updateTransaction(id, {
       categoryId,
       isConfirmed: true,
@@ -842,7 +1145,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   linkTransactionToDebt: (txId, target) => {
     const snapshot = liveSnapshot(get);
     const tx = snapshot.transactions.find(t => t.id === txId);
-    if (!tx || tx.debtId || (tx.direction !== 'in' && tx.direction !== 'out')) {
+    if (!tx || tx.debtId || tx.manualTransferId || (tx.direction !== 'in' && tx.direction !== 'out')) {
       return;
     }
     const now = new Date().toISOString();
@@ -1080,9 +1383,13 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
           });
           return { ...result, kind: 'merged', transaction: merged };
         }
+        const linked = relink(live, [merged, ...without]);
+        const accounts = applyBalance(reverseBalance(live.accounts, hit), merged);
         persistSet(set, {
-          ...relink(live, [merged, ...without]),
-          accounts: applyBalance(reverseBalance(live.accounts, hit), merged),
+          ...linked,
+          accounts: hasSmsBalance(merged)
+            ? recomputeSmsBalancesFor(accounts, linked.transactions, [merged.accountId])
+            : accounts,
           settings: hadSms
             ? live.settings
             : { ...live.settings, firstSmsWinReady: true, firstSmsWinDismissed: false },
@@ -1163,7 +1470,9 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
 
     const patch = checkpointPatchFromResult(result);
     if (patch) {
-      get().updateSettings(patch);
+      get().updateSettings({ ...patch, lastSmsScanFailure: undefined });
+    } else if (result.status === 'error' || result.skipReason === 'permission') {
+      get().updateSettings({ lastSmsScanFailure: result.skipReason === 'permission' ? 'permission' : 'error' });
     }
 
     // Balances already recomputed in endSmsBatch; keep call for safety if batch was empty
@@ -1220,6 +1529,12 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   dismissUnknown: id => {
     const snapshot = liveSnapshot(get);
     persistSet(set, { ...snapshot, unknownSms: snapshot.unknownSms.filter(u => u.id !== id) });
+  },
+  restoreUnknown: item => {
+    const snapshot = liveSnapshot(get);
+    if (!snapshot.unknownSms.some(row => row.id === item.id)) {
+      persistSet(set, { ...snapshot, unknownSms: [item, ...snapshot.unknownSms] });
+    }
   },
   clearUnknownSms: () => {
     const snapshot = liveSnapshot(get);
@@ -1316,15 +1631,24 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     return flushing;
   },
   importBackupJson: (raw, password) => {
-    if (flushing || isSmsBatching()) {
+    if (flushing || isSmsBatching() || get().smsSync.status === 'scanning') {
       return { ok: false, error: 'busy' };
     }
     const validated = resolveBackupInput(raw, password);
     if (!validated.ok) {
       return { ok: false, error: validated.error };
     }
+    return get().restorePreparedBackup(validated.data);
+  },
+  restorePreparedBackup: parsed => {
+    if (flushing || isSmsBatching() || get().smsSync.status === 'scanning') {
+      return { ok: false, error: 'busy' };
+    }
     try {
-      const parsed = validated.data;
+      const validated = checkBackupPayload(parsed);
+      if (!validated.ok) {
+        return { ok: false, error: validated.error };
+      }
       const current = liveSnapshot(get);
       const next: FinanceSnapshot = {
         ...emptySnapshot(current.profile.id),
@@ -1342,6 +1666,17 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
           // Credentials are device-bound and are deliberately absent from backups.
           appLockEnabled: current.settings.appLockEnabled,
           biometricUnlock: current.settings.biometricUnlock,
+          lastBackupFileAt: current.settings.lastBackupFileAt,
+          lastCloudFlushAt: current.settings.lastCloudFlushAt,
+          // Inbox cursors belong to this device's message provider.
+          smsLastInboxAt: undefined,
+          lastHistoricalImportAt: undefined,
+          lastImportedSmsId: undefined,
+          lastImportedTimestamp: undefined,
+          lastSuccessfulSmsSyncAt: undefined,
+          lastSuccessfulSmsSyncSmsDate: undefined,
+          lastSuccessfulSmsSyncSmsId: undefined,
+          lastSmsScanFailure: undefined,
         }),
         accounts: Array.isArray(parsed.accounts) ? parsed.accounts : current.accounts,
         transactions: Array.isArray(parsed.transactions)
@@ -1366,28 +1701,52 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
           : current.netWorthHistory,
         syncQueue: [],
       };
-      const linked = relink(next, next.transactions);
-      for (const account of linked.accounts) {
-        linked.syncQueue = enqueueSync(
-          linked.syncQueue,
-          createQueueItem('financial_accounts', account.id, 'upsert', account),
-        );
-      }
-      for (const tx of linked.transactions) {
-        linked.syncQueue = enqueueSync(
-          linked.syncQueue,
-          createQueueItem('transactions', tx.id, 'upsert', tx),
-        );
-      }
-      persistSet(set, linked);
-      applyUserTheme({
-        theme: linked.settings.theme,
-        accentId: linked.settings.accentId,
-      });
-      return { ok: true };
+      const cleaned = clearGuestPreview(next);
+      const linked = relink(cleaned, cleaned.transactions);
+      linked.syncQueue = [
+        ...linked.accounts.map(account => createQueueItem('financial_accounts', account.id, 'upsert', account)),
+        ...linked.transactions.map(tx => createQueueItem('transactions', tx.id, 'upsert', tx)),
+      ];
+      persistSet(set, linked, true);
     } catch {
-      return { ok: false, error: 'parse' };
+      return { ok: false, error: 'storage' };
     }
+    const { settings } = get().snapshot;
+    set({ backupRestorePointAvailable: true });
+    applyUserTheme({ theme: settings.theme, accentId: settings.accentId });
+    pushVerifiedSendersToNative(settings);
+    return { ok: true };
+  },
+  undoBackupRestore: () => {
+    if (flushing || isSmsBatching() || get().smsSync.status === 'scanning') {
+      return { ok: false, error: 'busy' };
+    }
+    try {
+      const backup = requireDb().readRestorePoint();
+      if (!backup) {
+        return { ok: false, error: 'no-restore-point' };
+      }
+      const { settings } = get().snapshot;
+      const restoredSettings = {
+        ...backup.settings,
+        appLockEnabled: settings.appLockEnabled,
+        biometricUnlock: settings.biometricUnlock,
+        lastBackupFileAt: settings.lastBackupFileAt,
+      };
+      persistSet(set, { ...backup, settings: restoredSettings });
+      applyUserTheme({ theme: restoredSettings.theme, accentId: restoredSettings.accentId });
+      pushVerifiedSendersToNative(restoredSettings);
+    } catch {
+      return { ok: false, error: 'storage' };
+    }
+    // Undo is already saved. Failing to remove its recovery copy must not report data loss.
+    try {
+      requireDb().clearRestorePoint();
+      set({ backupRestorePointAvailable: false });
+    } catch {
+      // The same recovery point can still be used if needed.
+    }
+    return { ok: true };
   },
   enqueueFullUpload: () => {
     const snapshot = liveSnapshot(get);
@@ -1429,6 +1788,15 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     const transactions = [...newTxs, ...live.transactions].sort(
       (a, b) => Date.parse(b.transactionDate) - Date.parse(a.transactionDate),
     );
+    if (newTxs.some(tx => tx.manualTransferId)) {
+      const manualGroups = groupManualTransfers(transactions);
+      if (newTxs.some(tx => tx.manualTransferId &&
+        !manualTransferPair(manualGroups.get(tx.manualTransferId) ?? []))) {
+        return { ok: false, error: 'incomplete-transfer' };
+      }
+    }
+    const linked = relink(live, transactions);
+    const observations = latestSmsBalances(linked.transactions);
     const touched = [...new Set(newTxs.map(tx => tx.accountId))];
     // New accounts already carry their complete cloud balance. Only missing rows on
     // existing accounts need their incremental effect applied, once.
@@ -1437,7 +1805,9 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       (a, b) => Date.parse(a.transactionDate) - Date.parse(b.transactionDate),
     )) {
       if (accountIds.has(tx.accountId) && tx.source !== 'android_sms') {
-        existingAccounts = applyBalance(existingAccounts, tx);
+        const affectsAmount = !tx.manualTransferId ||
+          Date.parse(tx.transactionDate) > (observations.get(tx.accountId)?.dateMs ?? -Infinity);
+        existingAccounts = applyBalance(existingAccounts, tx, affectsAmount);
       }
     }
     const smsTouched = touched.filter(id =>
@@ -1445,10 +1815,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     );
     const accounts = recomputeSmsBalancesFor(
       [...existingAccounts, ...newAccounts],
-      transactions,
+      linked.transactions,
       smsTouched,
     );
-    persistSet(set, appendNetWorthPoint({ ...relink(live, transactions), accounts }));
+    persistSet(set, appendNetWorthPoint({ ...linked, accounts }));
     return {
       ok: true,
       addedTransactions: newTxs.length,
@@ -1500,8 +1870,7 @@ export function findSmsDuplicateOf(
   if (tx.source !== 'manual') {
     return undefined;
   }
-  const hit = findCrossSourceDuplicate(transactions, tx);
-  return hit?.source === 'android_sms' ? hit : undefined;
+  return findCrossSourceCandidates(transactions, tx)[0];
 }
 
 export function selectMonthStats(snapshot: MonthWindowInput, now = new Date()) {

@@ -44,17 +44,24 @@ export function SwipeTxRow({ tx, children }: { tx: Transaction; children: React.
       overshootLeft={false}
       onSwipeableWillOpen={hapticTap}
       renderRightActions={() =>
-        action(dict.delete, Trash2, '#C2410C', () => {
+        action(tx.manualTransferId ? dict.deleteTransfer : dict.delete, Trash2, '#C2410C', () => {
           // Delete at once and offer undo, rather than asking first.
           const store = useFinanceStore.getState();
-          const removed = store.snapshot.transactions.find(item => item.id === tx.id);
-          store.deleteTransaction(tx.id);
-          if (removed) {
-            appToast(dict.deleted, {
+          try {
+            const removed = store.deleteTransaction(tx.id);
+            if (!removed.length) return;
+            appToast(tx.manualTransferId ? dict.transferDeleted : dict.deleted, {
               label: dict.undo,
-              onPress: () =>
-                useFinanceStore.getState().addTransaction(removed, { allowDuplicate: true }),
+              onPress: () => {
+                try {
+                  if (!useFinanceStore.getState().restoreDeletedTransactions(removed)) appToast(dict.undoFailed);
+                } catch {
+                  appToast(dict.undoFailed);
+                }
+              },
             });
+          } catch {
+            appToast(dict.deleteFailed);
           }
         })
       }

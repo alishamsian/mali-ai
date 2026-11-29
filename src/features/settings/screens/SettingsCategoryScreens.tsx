@@ -18,6 +18,7 @@ import type { ThemeSnapshot } from '../../../theme/runtime';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { interpolate, t } from '../../../i18n';
 import { useFinanceStore } from '../../../store/finance/store';
+import { exportTransactionCsv } from '../../../services/exports/exportTransactionCsv';
 import { isCloudSyncAvailable, APP_FEATURES } from '../../../app/config/features';
 import { navigateSmsHub } from '../../../app/navigation/smsNavigation';
 import type { RootStackParamList } from '../../../app/navigation/types';
@@ -44,11 +45,7 @@ import {
   clearVaultToken,
   enrollVaultToken,
 } from '../../../services/security/vault';
-import {
-  backupPasswordValid,
-  encryptSnapshotBackup,
-  isEncryptedBackupJson,
-} from '../../../services/security/backupCrypto';
+import { BackupFilePanel } from '../components/BackupFilePanel';
 import { useAuthStore } from '../../../store/auth/store';
 import { hapticSuccess, hapticWarn } from '../../../utils/haptics';
 import { providerForClass } from '../../wealth/pricing/providers';
@@ -56,6 +53,8 @@ import { ACCENT_PRESETS } from '../../../theme/accentPresets';
 import { useAppTheme } from '../../../theme/ThemeBridge';
 import { formatCrashReport, getCrashLog } from '../../../services/crash/crashLog';
 import { APP_VERSION } from '../../../app/config/version';
+import { appDownloadUrl, DISTRIBUTION_CHANNEL, STORE_NAMES } from '../../../app/config/distribution';
+import { openAppDownloadPage, shareAppDownload } from '../../../services/update/distributionActions';
 import { isSupabaseConfigured } from '../../../services/supabase/client';
 import {
   emailLooksValid,
@@ -100,11 +99,6 @@ function createCategoryStyles(colors: ThemeSnapshot['colors'], th: typeof theme)
       paddingHorizontal: 14,
       backgroundColor: colors.surfaceSolid,
       marginBottom: 8,
-    },
-    restoreInput: {
-      minHeight: 140,
-      textAlignVertical: 'top' as const,
-      paddingVertical: 12,
     },
     about: { alignItems: 'center' as const, paddingVertical: 32, gap: 8 },
     aboutName: {
@@ -280,6 +274,11 @@ export function SettingsBanksSmsScreen() {
   return (
     <Shell title={dict.settings.categories.banksSms}>
       <SettingsSection title={dict.settings.sections.smsStatus}>
+        <SettingsNavRow
+          title={dict.health.title}
+          subtitle={dict.health.match}
+          onPress={() => navigateRoot(navigation, 'DataHealth')}
+        />
         <SettingsNavRow
           title={dict.settings.smsAccess}
           subtitle={
@@ -899,7 +898,7 @@ export function SettingsCloudScreen() {
       const result = await restoreFromCloud();
       if (!result.ok) {
         hapticWarn();
-        appAlert(copy.restore, copy.restoreFailed);
+        appAlert(copy.restore, result.error === 'incomplete-transfer' ? copy.restoreIncompleteTransfer : copy.restoreFailed);
         return;
       }
       hapticSuccess();
@@ -1023,87 +1022,12 @@ export function SettingsCloudScreen() {
 
 export function SettingsBackupScreen() {
   const styles = useThemedStyles(createCategoryStyles);
-  const { colors } = useAppTheme();
   const dict = t();
   const navigation = useNavigation<Nav>();
   const snapshot = useFinanceStore(s => s.snapshot);
   const flushCloud = useFinanceStore(s => s.flushCloud);
-  const update = useFinanceStore(s => s.updateSettings);
-  const importBackupJson = useFinanceStore(s => s.importBackupJson);
   const settings = withSettingsDefaults(snapshot.settings);
   const cloud = isCloudSyncAvailable();
-  const [restoreOpen, setRestoreOpen] = useState(false);
-  const [restoreText, setRestoreText] = useState('');
-  const [exportPassword, setExportPassword] = useState('');
-  const [exportPasswordConfirm, setExportPasswordConfirm] = useState('');
-  const [restorePassword, setRestorePassword] = useState('');
-
-  const exportFull = async () => {
-    if (!backupPasswordValid(exportPassword)) {
-      hapticWarn();
-      appAlert(dict.settings.backupPasswordTitle, dict.settings.backupPasswordShort);
-      return;
-    }
-    if (exportPassword !== exportPasswordConfirm) {
-      hapticWarn();
-      appAlert(dict.settings.backupPasswordTitle, dict.settings.backupPasswordMismatch);
-      return;
-    }
-    const payload = encryptSnapshotBackup(snapshot, exportPassword);
-    await Share.share({ message: payload, title: dict.settings.backupShareTitle });
-    update({ lastManualBackupAt: new Date().toISOString() });
-    setExportPassword('');
-    setExportPasswordConfirm('');
-    hapticSuccess();
-  };
-
-  const exportCsv = async () => {
-    const header = 'id,date,type,direction,amountRial,merchant,categoryId,accountId';
-    const lines = snapshot.transactions.map(tx =>
-      [
-        tx.id,
-        tx.transactionDate,
-        tx.type,
-        tx.direction,
-        tx.amountRial,
-        JSON.stringify(tx.merchant ?? ''),
-        tx.categoryId,
-        tx.accountId,
-      ].join(','),
-    );
-    await Share.share({
-      message: [header, ...lines].join('\n'),
-      title: dict.settings.exportCsv,
-    });
-    hapticSuccess();
-  };
-
-  const confirmRestore = () => {
-    const needsPassword = isEncryptedBackupJson(restoreText.trim());
-    if (needsPassword && !backupPasswordValid(restorePassword)) {
-      hapticWarn();
-      appAlert(dict.settings.backupPasswordTitle, dict.settings.backupPasswordRequired);
-      return;
-    }
-    const result = importBackupJson(
-      restoreText.trim(),
-      needsPassword ? restorePassword : undefined,
-    );
-    if (result.ok) {
-      hapticSuccess();
-      setRestoreOpen(false);
-      setRestoreText('');
-      setRestorePassword('');
-      appAlert(dict.settings.restoreOk);
-      return;
-    }
-    hapticWarn();
-    if (result.error === 'mac' || result.error === 'decrypt') {
-      appAlert(dict.settings.restoreFail, dict.settings.backupPasswordWrong);
-      return;
-    }
-    appAlert(dict.settings.restoreFail);
-  };
 
   return (
     <Shell title={dict.settings.categories.backupSync}>
@@ -1121,71 +1045,15 @@ export function SettingsBackupScreen() {
           />
         </SettingsSection>
       ) : null}
-      <SettingsSection title={dict.settings.sections.actions}>
-        <AppText style={styles.hint}>{dict.settings.backupEncryptedHint}</AppText>
-        <TextInput
-          value={exportPassword}
-          onChangeText={setExportPassword}
-          placeholder={dict.settings.backupPasswordExport}
-          placeholderTextColor={colors.textMuted}
-          secureTextEntry
-          textAlign="right"
-          style={styles.input}
-        />
-        <TextInput
-          value={exportPasswordConfirm}
-          onChangeText={setExportPasswordConfirm}
-          placeholder={dict.settings.backupPasswordConfirm}
-          placeholderTextColor={colors.textMuted}
-          secureTextEntry
-          textAlign="right"
-          style={styles.input}
-        />
-        <SettingsNavRow
-          title={dict.settings.exportFullBackup}
-          subtitle={
-            settings.lastManualBackupAt
-              ? toJalaliLabel(settings.lastManualBackupAt)
-              : dict.settings.syncNever
-          }
-          onPress={() => void exportFull()}
-        />
-        <SettingsNavRow
-          title={dict.settings.restoreBackup}
-          subtitle={dict.settings.restoreBackupHint}
-          onPress={() => setRestoreOpen(v => !v)}
-          last
-        />
-      </SettingsSection>
-      {restoreOpen ? (
-        <View style={{ marginBottom: 12 }}>
-          <AppText style={styles.hint}>{dict.settings.restorePasteBody}</AppText>
-          <TextInput
-            value={restorePassword}
-            onChangeText={setRestorePassword}
-            placeholder={dict.settings.backupPasswordRestore}
-            placeholderTextColor={colors.textMuted}
-            secureTextEntry
-            textAlign="right"
-            style={styles.input}
-          />
-          <TextInput
-            value={restoreText}
-            onChangeText={setRestoreText}
-            placeholder={dict.settings.restorePasteTitle}
-            placeholderTextColor={colors.textMuted}
-            multiline
-            textAlign="right"
-            style={[styles.input, styles.restoreInput]}
-          />
-          <PrimaryButton label={dict.settings.restoreConfirm} onPress={confirmRestore} />
-        </View>
-      ) : null}
+      <BackupFilePanel />
       {cloud ? (
         <PrimaryButton label={dict.settings.syncNow} onPress={() => void flushCloud()} />
       ) : null}
       <View style={{ height: 12 }} />
-      <PrimaryButton label={dict.settings.exportCsv} onPress={() => void exportCsv()} />
+      <PrimaryButton
+        label={dict.settings.exportCsv}
+        onPress={() => void exportTransactionCsv(snapshot.transactions, snapshot.accounts)}
+      />
       <View style={{ height: 12 }} />
       <SettingsNavRow
         title={dict.settings.categories.dataManagement}
@@ -1222,26 +1090,6 @@ export function SettingsDataScreen() {
     ]);
   };
 
-  const exportCsv = async () => {
-    const header = 'id,date,type,direction,amountRial,merchant,categoryId,accountId';
-    const lines = snapshot.transactions.map(tx =>
-      [
-        tx.id,
-        tx.transactionDate,
-        tx.type,
-        tx.direction,
-        tx.amountRial,
-        JSON.stringify(tx.merchant ?? ''),
-        tx.categoryId,
-        tx.accountId,
-      ].join(','),
-    );
-    await Share.share({
-      message: [header, ...lines].join('\n'),
-      title: dict.settings.exportCsv,
-    });
-  };
-
   return (
     <Shell title={dict.settings.categories.dataManagement}>
       <SettingsSection title={dict.settings.sections.actions}>
@@ -1250,7 +1098,7 @@ export function SettingsDataScreen() {
           subtitle={`${toPersianDigits(String(snapshot.transactions.length))} ${
             dict.settings.itemUnit
           }`}
-          onPress={() => void exportCsv()}
+          onPress={() => void exportTransactionCsv(snapshot.transactions, snapshot.accounts)}
         />
         <SettingsNavRow
           title={dict.settings.clearUnknown}
@@ -1544,34 +1392,16 @@ export function SettingsSupportScreen() {
   const styles = useThemedStyles(createCategoryStyles);
   const dict = t();
   const navigation = useNavigation<Nav>();
-  const joined = useFinanceStore(s => s.snapshot.settings.proWaitlistJoined);
-  const joinProWaitlist = useFinanceStore(s => s.joinProWaitlist);
+  const downloadUrl = appDownloadUrl();
   return (
     <Shell title={dict.settings.categories.support}>
       <SettingsSection title={dict.settings.sections.help}>
-        <SettingsNavRow
-          title={joined ? dict.settings.proWaitlistJoined : dict.settings.proWaitlist}
-          subtitle={dict.settings.proWaitlistHint}
-          onPress={() => {
-            if (!joined) {
-              joinProWaitlist();
-            }
-            appAlert(dict.settings.proWaitlist, dict.settings.proWaitlistOk);
-            void Share.share({
-              message: dict.settings.inviteProDraft,
-              title: dict.settings.inviteFriend,
-            });
-          }}
-        />
-        <SettingsNavRow
-          title={dict.settings.inviteFriend}
-          onPress={() => {
-            void Share.share({
-              message: dict.settings.inviteDraft,
-              title: dict.settings.inviteFriend,
-            });
-          }}
-        />
+        {downloadUrl ? (
+          <SettingsNavRow
+            title={dict.settings.inviteFriend}
+            onPress={() => void shareAppDownload()}
+          />
+        ) : null}
         <SettingsNavRow
           title={dict.settings.feedback}
           onPress={() => {
@@ -1616,6 +1446,10 @@ export function SettingsAboutScreen() {
   const dict = t();
   const navigation = useNavigation<Nav>();
   const { colors } = useAppTheme();
+  const downloadUrl = appDownloadUrl();
+  const storeName = DISTRIBUTION_CHANNEL === 'bazaar' || DISTRIBUTION_CHANNEL === 'myket'
+    ? STORE_NAMES[DISTRIBUTION_CHANNEL]
+    : undefined;
   return (
     <Shell title={dict.settings.categories.about}>
       <View style={styles.about}>
@@ -1629,20 +1463,23 @@ export function SettingsAboutScreen() {
         </AppText>
       </View>
       <SettingsSection title={dict.settings.sections.help}>
+        {downloadUrl ? (
+          <SettingsNavRow
+            title={storeName ? interpolate(dict.settings.storePage, { store: storeName }) : dict.settings.downloadPage}
+            onPress={() => void openAppDownloadPage()}
+          />
+        ) : null}
         <SettingsNavRow
           title={dict.settings.categories.support}
           onPress={() => navigateRoot(navigation, 'SettingsSupport')}
         />
-        <SettingsNavRow
-          title={dict.settings.inviteFriend}
-          onPress={() => {
-            void Share.share({
-              message: dict.settings.inviteDraft,
-              title: dict.settings.inviteFriend,
-            });
-          }}
-          last
-        />
+        {downloadUrl ? (
+          <SettingsNavRow
+            title={dict.settings.inviteFriend}
+            onPress={() => void shareAppDownload()}
+            last
+          />
+        ) : null}
       </SettingsSection>
     </Shell>
   );

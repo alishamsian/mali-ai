@@ -27,17 +27,18 @@ git commit -q -m "Release $VERSION" -- "$GRADLE" src/app/config/version.ts
 
 export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-(cd android && ./gradlew assembleRelease -q)
+APP_DOWNLOAD_URL="https://github.com/$REPO/releases/latest" npm run apk
 
 mkdir -p "$OUT"
-APKS="$ROOT/android/app/build/outputs/apk/release"
-cp "$APKS/app-arm64-v8a-release.apk" "$OUT/Polt-arm64.apk"
-cp "$APKS/app-armeabi-v7a-release.apk" "$OUT/Polt-armv7.apk"
+APKS="$OUT/direct"
+cp "$APKS/Polt-direct-arm64.apk" "$OUT/Polt-arm64.apk"
+cp "$APKS/Polt-direct-armv7.apk" "$OUT/Polt-armv7.apk"
+cp "$APKS/Polt-direct.apk" "$OUT/Polt.apk"
 NOTES="$NOTES" VERSION="$VERSION" URL="https://github.com/$REPO/releases/latest" \
   node -e 'const n=process.env.NOTES; process.stdout.write(JSON.stringify({versionName:process.env.VERSION,url:process.env.URL,...(n?{notes:n}:{})}))' \
   > "$OUT/update.json"
 
 git push -q origin HEAD
-gh release create "v$VERSION" "$OUT/Polt-arm64.apk" "$OUT/Polt-armv7.apk" "$OUT/update.json" \
+gh release create "v$VERSION" "$OUT/Polt.apk" "$OUT/Polt-arm64.apk" "$OUT/Polt-armv7.apk" "$OUT/update.json" \
   --title "پولت $VERSION" --notes "${NOTES:-نسخهٔ $VERSION}" --latest
 echo "https://github.com/$REPO/releases/latest/download/Polt-arm64.apk"

@@ -162,11 +162,11 @@ export function TransactionRow({
       fontFamily: th.typography.fontFamily.medium,
     },
   }));
-  const Icon = CAT_ICON[tx.categoryId];
+  const Icon = CAT_ICON[tx.categoryId] ?? CAT_ICON.other;
   const bankId = account?.bankId;
   const showBank = tx.source === 'android_sms' && bankId && bankId !== 'cash';
   const sign = flow === 'income' ? '+' : flow === 'expense' ? '−' : '';
-  const title = tx.merchant ?? dict.categories[tx.categoryId];
+  const title = tx.balanceReconciliation ? dict.health.correction : tx.merchant ?? dict.categories[tx.categoryId];
   const needsReview = tx.needsReview && !tx.isConfirmed;
 
   return (

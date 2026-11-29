@@ -7,6 +7,7 @@ apply plugin: "com.facebook.react"
  * By default you don't need to apply any configuration, just uncomment the lines you need.
  */
 react {
+    debuggableVariants = ["directDebug", "bazaarDebug", "myketDebug"]
     /* Folders */
     //   The root of your project, i.e. where "package.json" lives. Default is '../..'
     // root = file("../../")
@@ -84,14 +85,20 @@ android {
     compileSdk rootProject.ext.compileSdkVersion
 
     namespace "ir.maliai.app"
-    // One APK per CPU type (about half the size: Skia and Hermes ship native code per
-    // ABI). The universal APK would carry every ABI (~80 MB), so it is not built.
+    // A universal APK for store submission and an APK per ABI for direct downloads/QA.
     splits {
         abi {
             enable true
             reset()
             include 'arm64-v8a', 'armeabi-v7a'
-            universalApk false
+            universalApk true
+        }
+    }
+    packaging {
+        jniLibs {
+            // Dependency AARs also ship these ABIs, but the app's native code does not.
+            // Exclude them from the universal APK instead of advertising partial support.
+            excludes += ["**/armeabi/**", "**/x86/**", "**/x86_64/**"]
         }
     }
 
@@ -99,10 +106,25 @@ android {
         applicationId "ir.maliai.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 34
-        versionName "1.23.0"
+        versionCode 35
+        versionName "1.24.0"
         // فقط منابع لازم — حذف ترجمه‌های اضافی کتابخانه‌ها
         resConfigs "en", "fa"
+    }
+    flavorDimensions "distribution"
+    productFlavors {
+        direct {
+            dimension "distribution"
+            buildConfigField "String", "DISTRIBUTION_CHANNEL", '"direct"'
+        }
+        bazaar {
+            dimension "distribution"
+            buildConfigField "String", "DISTRIBUTION_CHANNEL", '"bazaar"'
+        }
+        myket {
+            dimension "distribution"
+            buildConfigField "String", "DISTRIBUTION_CHANNEL", '"myket"'
+        }
     }
     signingConfigs {
         debug {
@@ -141,6 +163,19 @@ android {
             shrinkResources enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        // React Native adds broad pickFirst rules that take precedence over excludes.
+        // Keep its duplicate-library handling, scoped to the ABIs the app actually builds.
+        def runtimeLibraries = ["libfbjni.so", "libreactnative.so", "libjsi.so", "libc++_shared.so", "libhermes.so", "libhermestooling.so"]
+        variant.packaging.jniLibs.pickFirsts.set(["arm64-v8a", "armeabi-v7a"].collectMany { abi ->
+            runtimeLibraries.collect { library ->
+                "**/${abi}/${library}".toString()
+            }
+        })
     }
 }
 

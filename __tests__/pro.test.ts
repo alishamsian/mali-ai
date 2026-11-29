@@ -91,7 +91,7 @@ describe('pro insights', () => {
 
   it('exports csv with header', () => {
     const csv = transactionsToCsv([base({ merchant: 'آزمایش', amountRial: 10 })]);
-    expect(csv.startsWith('date,type,direction,amount_rial')).toBe(true);
+    expect(csv.startsWith('\uFEFFdate,type,direction,amount_rial')).toBe(true);
     expect(csv).toContain('آزمایش');
   });
 

@@ -1,7 +1,6 @@
 import type { FinanceSnapshot } from '../../database/schema/snapshot';
 import type { FinancialAccount, Transaction } from '../../types/finance';
 import { resolveBankName } from '../banks/names';
-import { detectBank } from './detectors/bankDetector';
 import { hasTransactionSignals } from './filters/financialCandidate';
 import { preprocessSms } from './normalizer/preprocess';
 import { runSmsPipeline, getSmsParserVersion } from './pipeline/run';
@@ -10,6 +9,7 @@ import { normalizeSmsSender } from './senders/normalize';
 import { isVerifiedSender, matchVerifiedBankId, noteDiscoveredSender } from './senders/verified';
 import { sanitizeSmsText } from './privacy/sanitize';
 import { toUnknownRecord } from './validators/unknown';
+import { smsAccountIsAmbiguous } from './review/reviewAccounts';
 
 export type RawSmsPayload = {
   sender: string;
@@ -49,18 +49,18 @@ export function resolveAccountId(
   cardLast4?: string,
 ): string | undefined {
   if (cardLast4) {
-    const byCard = snapshot.accounts.find(
+    const matches = snapshot.accounts.filter(
       a => a.cardLast4 === cardLast4 && (!bankId || a.bankId === bankId),
     );
-    if (byCard) {
-      return byCard.id;
-    }
+    // A different card at the same bank is a different account.
+    return matches.length === 1 ? matches[0].id : undefined;
   }
   if (bankId) {
-    const byBank = snapshot.accounts.find(a => a.bankId === bankId);
-    if (byBank) {
-      return byBank.id;
-    }
+    const matches = snapshot.accounts.filter(a => a.bankId === bankId);
+    const unlabelled = matches.filter(a => !a.cardLast4);
+    // Keep unidentified SMS separate when multiple cards could own the payment.
+    if (unlabelled.length === 1) return unlabelled[0].id;
+    if (matches.length === 1) return matches[0].id;
   }
   return undefined;
 }
@@ -100,14 +100,7 @@ export function accountFromSms(input: {
   };
 }
 
-/**
- * Recompute each account's balanceRial from the latest SMS that carries balanceAfterRial.
- * Single pass over transactions — O(n) not O(n·accounts).
- */
-export function recomputeAccountBalancesFromSms(
-  accounts: FinancialAccount[],
-  transactions: Transaction[],
-): FinancialAccount[] {
+export function latestSmsBalances(transactions: Transaction[]) {
   type Best = { balance: number; dateMs: number; smsId: string; updatedAt: string };
   const bestByAccount = new Map<string, Best>();
 
@@ -116,6 +109,9 @@ export function recomputeAccountBalancesFromSms(
       continue;
     }
     const dateMs = Date.parse(tx.transactionDate);
+    if (!Number.isFinite(dateMs)) {
+      continue;
+    }
     const smsId = String(tx.sourceSmsId ?? '');
     const prev = bestByAccount.get(tx.accountId);
     if (!prev) {
@@ -139,6 +135,25 @@ export function recomputeAccountBalancesFromSms(
       });
     }
   }
+  return bestByAccount;
+}
+
+/** Bank balance plus manual transfers that took place after that observation. */
+export function recomputeAccountBalancesFromSms(
+  accounts: FinancialAccount[],
+  transactions: Transaction[],
+): FinancialAccount[] {
+  const bestByAccount = latestSmsBalances(transactions);
+  const transferDeltas = new Map<string, number>();
+  for (const tx of transactions) {
+    const anchor = bestByAccount.get(tx.accountId);
+    if (!tx.manualTransferId || !tx.transferId || !anchor ||
+      Date.parse(tx.transactionDate) <= anchor.dateMs) {
+      continue;
+    }
+    const change = tx.direction === 'in' ? tx.amountRial : -tx.amountRial;
+    transferDeltas.set(tx.accountId, (transferDeltas.get(tx.accountId) ?? 0) + change);
+  }
 
   return accounts.map(account => {
     const latest = bestByAccount.get(account.id);
@@ -147,7 +162,7 @@ export function recomputeAccountBalancesFromSms(
     }
     return {
       ...account,
-      balanceRial: latest.balance,
+      balanceRial: latest.balance + (transferDeltas.get(account.id) ?? 0),
       updatedAt: latest.updatedAt,
     };
   });
@@ -204,18 +219,7 @@ export function ingestIncomingSms(
     receivedAt,
   });
 
-  // Prefer verified mapping over heuristic detector
-  let detection = detectBank(normalized);
-  if (!detection.matched || detection.bankId !== bankId || detection.conflict) {
-    detection = {
-      matched: true,
-      confidence: 1,
-      bankId,
-      conflict: false,
-    };
-  }
-
-  let detected = runSmsPipeline({
+  const detected = runSmsPipeline({
     userId: snapshot.profile.id,
     accountId: snapshot.accounts[0]?.id ?? 'acc_pending',
     raw: { sender: payload.sender, body: payload.body, receivedAt },
@@ -253,7 +257,12 @@ export function ingestIncomingSms(
   }
 
   const now = new Date().toISOString();
-  const existingId = resolveAccountId(snapshot, bankId, detected.transaction.cardLast4);
+  const cardLast4 = detected.transaction.cardLast4;
+  const needsAccountCheck = smsAccountIsAmbiguous(snapshot.accounts, bankId, cardLast4);
+  const pendingAccountId = `acc_sms_${bankId}_${cardLast4 ?? 'main'}`;
+  const existingId = needsAccountCheck
+    ? snapshot.accounts.find(account => account.id === pendingAccountId)?.id
+    : resolveAccountId(snapshot, bankId, cardLast4);
   const account = existingId
     ? undefined
     : accountFromSms({
@@ -277,6 +286,9 @@ export function ingestIncomingSms(
     createdAt: now,
     updatedAt: now,
   };
+  if (needsAccountCheck) {
+    return { kind: 'review', transaction: { ...transaction, needsReview: true, isConfirmed: false }, account };
+  }
   const parsedKind =
     detected.status === 'created'
       ? 'created'

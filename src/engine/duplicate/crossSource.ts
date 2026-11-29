@@ -1,23 +1,35 @@
 import type { Transaction } from '../../types/finance';
 
-export function findCrossSourceDuplicate(
+type DuplicateCandidate = Pick<Transaction,
+  'amountRial' | 'direction' | 'transactionDate' | 'merchant' | 'id' | 'type' | 'accountId' | 'source'
+>;
+
+export function findCrossSourceCandidates(
   existing: Transaction[],
-  candidate: Pick<Transaction, 'amountRial' | 'direction' | 'transactionDate' | 'merchant' | 'id' | 'type'>,
+  candidate: DuplicateCandidate,
   windowHours = 48,
-): Transaction | undefined {
+): Transaction[] {
+  const opposite = candidate.source === 'manual' ? 'android_sms' : candidate.source === 'android_sms' ? 'manual' : null;
+  if (!opposite || candidate.type === 'transfer') {
+    return [];
+  }
   const t = Date.parse(candidate.transactionDate);
-  return existing.find(tx => {
-    if (tx.id === candidate.id) {
+  if (!Number.isFinite(t)) {
+    return [];
+  }
+  return existing.filter(tx => {
+    if (tx.source !== opposite || tx.accountId !== candidate.accountId ||
+        tx.id === candidate.id || tx.balanceReconciliation || tx.manualTransferId) {
       return false;
     }
-    if (tx.type === 'transfer' || candidate.type === 'transfer' || tx.transferId) {
+    if (tx.type === 'transfer' || tx.transferId) {
       return false;
     }
     if (tx.amountRial !== candidate.amountRial || tx.direction !== candidate.direction) {
       return false;
     }
     const hours = Math.abs(Date.parse(tx.transactionDate) - t) / 36e5;
-    if (hours > windowHours) {
+    if (!Number.isFinite(hours) || hours > windowHours) {
       return false;
     }
     const a = (tx.merchant ?? '').trim();
@@ -27,4 +39,13 @@ export function findCrossSourceDuplicate(
     }
     return true;
   });
+}
+
+export function findCrossSourceDuplicate(
+  existing: Transaction[],
+  candidate: DuplicateCandidate,
+  windowHours = 48,
+): Transaction | undefined {
+  const [match, another] = findCrossSourceCandidates(existing, candidate, windowHours);
+  return another ? undefined : match;
 }

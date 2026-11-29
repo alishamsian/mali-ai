@@ -34,6 +34,19 @@ export function SmsSenderConfirmScreen({
   const [busy, setBusy] = useState(false);
   const [unsuitable, setUnsuitable] = useState(false);
   const [done, setDone] = useState(false);
+  const finish = (showTransactions = false) => {
+    const store = useFinanceStore.getState();
+    if (store.snapshot.settings.onboardingCompleted) {
+      navigation.navigate(showTransactions ? 'Transactions' : 'Main');
+      return;
+    }
+    store.completeOnboarding(false);
+    if (showTransactions) {
+      navigation.reset({ index: 1, routes: [{ name: 'Main' }, { name: 'Transactions' }] });
+    } else {
+      navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
+    }
+  };
   const [scanMsg, setScanMsg] = useState<string | null>(null);
 
   const styles = useThemedStyles(c => ({
@@ -102,6 +115,7 @@ export function SmsSenderConfirmScreen({
           lastSuccessfulSmsSyncAt: syncEnd,
           smsLastInboxAt: syncEnd,
           lastHistoricalImportAt: syncEnd,
+          lastSmsScanFailure: undefined,
         });
         const settings = useFinanceStore.getState().snapshot.settings;
         void import('../native/SmsModule').then(m =>
@@ -113,6 +127,9 @@ export function SmsSenderConfirmScreen({
             .replace('{{scanned}}', String(rows.length)),
         );
       }
+    } catch {
+      update({ lastSmsScanFailure: 'error' });
+      setScanMsg(dict.health.scanFailed);
     } finally {
       setBusy(false);
     }
@@ -141,9 +158,9 @@ export function SmsSenderConfirmScreen({
         <View style={{ marginTop: 28, gap: 12 }}>
           <PrimaryButton
             label={dict.sms.goToTransactions}
-            onPress={() => navigation.navigate('Transactions')}
+            onPress={() => finish(true)}
           />
-          <Pressable onPress={() => navigation.navigate('Main')}>
+          <Pressable onPress={() => finish()}>
             <AppText variant="caption" style={{ textAlign: 'center' }}>
               {dict.common.done}
             </AppText>

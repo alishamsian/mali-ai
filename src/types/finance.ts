@@ -100,6 +100,11 @@ export interface FinancialAccount {
   notes?: string;
 }
 
+export interface BalanceReconciliation {
+  fromTransactionId: string;
+  toTransactionId: string;
+}
+
 export interface Transaction {
   id: string;
   userId: string;
@@ -127,6 +132,8 @@ export interface Transaction {
   isConfirmed: boolean;
   needsReview: boolean;
   transferId?: string;
+  /** Stable identity of both ledger rows created by one manual transfer. */
+  manualTransferId?: string;
   /** Money lent, borrowed or repaid: tracked as a personal debt, never as spending or income. */
   debtId?: string;
   notes?: string;
@@ -135,6 +142,10 @@ export interface Transaction {
   receiptCode?: string;
   /** Absolute account balance from SMS, in Rials */
   balanceAfterRial?: number;
+  /** The account was explicitly chosen while reviewing this bank SMS. */
+  smsAccountReviewed?: boolean;
+  /** A historical ledger correction between two bank balance observations. */
+  balanceReconciliation?: BalanceReconciliation;
   mergedFromId?: string;
   createdAt: string;
   updatedAt: string;
@@ -311,6 +322,7 @@ export interface UserSettings {
   /** Epoch ms of newest SMS observed in last successful incremental sync */
   lastSuccessfulSmsSyncSmsDate?: number;
   lastSuccessfulSmsSyncSmsId?: string;
+  lastSmsScanFailure?: 'error' | 'permission';
   appLockEnabled: boolean;
   biometricUnlock?: boolean;
   firstSmsWinReady?: boolean;
@@ -346,7 +358,10 @@ export interface UserSettings {
   insightsEnabled?: boolean;
   autoPriceUpdates?: boolean;
   notificationPrefs?: NotificationPreferences;
+  /** @deprecated Older builds recorded opening the share sheet, not saving a file. */
   lastManualBackupAt?: string;
+  /** Last encrypted backup file confirmed written by the system picker on this device. */
+  lastBackupFileAt?: string;
   lastCloudFlushAt?: string;
 }
 

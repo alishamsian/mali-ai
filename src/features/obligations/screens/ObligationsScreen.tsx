@@ -21,7 +21,7 @@ import { useThemedStyles } from '../../../theme/useThemedStyles';
 import {
   formatTomanFromRial,
   formatCompactToman,
-  displayUnitLabel,
+  formatTomanLabel,
 } from '../../../utils/currency/money';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import { toJalaliLabel, toJalaliMonthYear } from '../../../utils/dates/jalali';
@@ -38,10 +38,6 @@ const DISMISS = 'match-dismiss:';
 type Tab = 'dues' | 'plans' | 'cheques' | 'debts' | 'balance';
 const TABS: Tab[] = ['dues', 'plans', 'cheques', 'debts', 'balance'];
 const DUES_HORIZON_DAYS = 45;
-
-function money(rial: number) {
-  return `${formatTomanFromRial(rial)} ${displayUnitLabel()}`;
-}
 
 type Bucket = 'overdue' | 'week' | 'month' | 'later';
 const BUCKETS: Bucket[] = ['overdue', 'week', 'month', 'later'];
@@ -65,6 +61,9 @@ export function ObligationsScreen() {
   const accounts = useFinanceStore(s => s.snapshot.accounts);
   const calendar = useFinanceStore(s => s.snapshot.settings.calendar) ?? 'jalali';
   const startDay = useFinanceStore(s => s.snapshot.settings.financialMonthStartDay);
+  const hidden = useFinanceStore(s => s.snapshot.settings.hideBalances);
+  const money = (rial: number) => hidden ? '••••' : formatTomanLabel(rial, { sign: rial < 0 });
+  const compact = (rial: number) => hidden ? '••••' : formatCompactToman(rial);
 
   const store = useFinanceStore.getState;
   const transactions = useFinanceStore(s => s.snapshot.transactions);
@@ -320,7 +319,7 @@ export function ObligationsScreen() {
                   {dict.groups[bucket]}
                 </AppText>
                 {total > 0 ? (
-                  <AppText style={styles.groupSum}>{formatCompactToman(total)}</AppText>
+                  <AppText style={styles.groupSum}>{compact(total)}</AppText>
                 ) : null}
               </View>
               {grouped[bucket].map(renderDueRow)}
@@ -492,7 +491,7 @@ export function ObligationsScreen() {
         <GlassPanel strong radius={22} style={styles.card}>
           <AppText style={styles.rowSub}>{dict.netTotal}</AppText>
           <AppText style={[styles.projected, { color: net < 0 ? colors.expense : colors.income }]}>
-            {`${net > 0 ? '+' : ''}${money(net)}`}
+            {`${!hidden && net > 0 ? '+' : ''}${money(net)}`}
           </AppText>
           <View style={styles.flow}>
             <View style={styles.flowItem}>
@@ -506,7 +505,7 @@ export function ObligationsScreen() {
               </AppText>
             </View>
           </View>
-          {position.totalPayRial > 0 ? (
+          {!hidden && position.totalPayRial > 0 ? (
             <View style={{ gap: 6 }}>
               {parts
                 .filter(([, v]) => v > 0)
@@ -514,7 +513,7 @@ export function ObligationsScreen() {
                   <View key={name} style={{ gap: 4 }}>
                     <View style={styles.meta}>
                       <AppText style={styles.rowSub}>{name}</AppText>
-                      <AppText style={styles.rowSub}>{formatCompactToman(v)}</AppText>
+                      <AppText style={styles.rowSub}>{compact(v)}</AppText>
                     </View>
                     <ProgressBar
                       progress={v / position.totalPayRial}
@@ -538,7 +537,7 @@ export function ObligationsScreen() {
                 </AppText>
                 <AppText
                   style={[styles.amount, { color: monthNet < 0 ? colors.expense : colors.income }]}>
-                  {`${monthNet > 0 ? '+' : ''}${money(monthNet)}`}
+                  {`${!hidden && monthNet > 0 ? '+' : ''}${money(monthNet)}`}
                 </AppText>
               </View>
               <View style={styles.flow}>
@@ -554,7 +553,7 @@ export function ObligationsScreen() {
               {i === 0 && m.overdueRial > 0 ? (
                 <StatusChip
                   label={interpolate(dict.includesOverdue, {
-                    amount: formatCompactToman(m.overdueRial),
+                    amount: compact(m.overdueRial),
                   })}
                   color={colors.expense}
                 />
@@ -603,7 +602,7 @@ export function ObligationsScreen() {
           <GlassPanel strong radius={24} style={styles.hero}>
             <AppText style={styles.kicker}>{`${dict.monthEnd} · ${dict.projected}`}</AppText>
             <AppText style={styles.projected}>{money(forecast.projectedRial)}</AppText>
-            {forecast.outRial + forecast.inRial > 0 ? (
+            {!hidden && forecast.outRial + forecast.inRial > 0 ? (
               <ProgressBar
                 progress={forecast.outRial / (forecast.outRial + forecast.inRial)}
                 color={colors.expense}
@@ -652,7 +651,7 @@ export function ObligationsScreen() {
                     <AppText style={styles.rowTitle}>{dict.matchTitle}</AppText>
                     <AppText style={styles.rowSub}>
                       {interpolate(dict.matchBody, {
-                        amount: formatTomanFromRial(m.transaction.amountRial),
+                        amount: hidden ? '••••' : formatTomanFromRial(m.transaction.amountRial),
                         date: toJalaliLabel(m.transaction.transactionDate),
                         title: m.due.title,
                       })}

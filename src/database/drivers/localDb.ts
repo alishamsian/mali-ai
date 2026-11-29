@@ -8,6 +8,7 @@ export interface StorageDriver {
 }
 
 const KEY = 'mali.finance.v1';
+const RESTORE_POINT_KEY = 'mali.finance.before-restore.v1';
 
 export class LocalFinanceDb {
   constructor(private readonly driver: StorageDriver) {}
@@ -18,27 +19,37 @@ export class LocalFinanceDb {
       return emptySnapshot();
     }
     try {
-      const parsed = JSON.parse(raw) as FinanceSnapshot;
-      const merged: FinanceSnapshot = {
-        ...emptySnapshot(),
-        ...parsed,
-        version: SCHEMA_VERSION,
-        goals: parsed.goals ?? [],
-        recurring: parsed.recurring ?? [],
-        netWorthHistory: parsed.netWorthHistory ?? [],
-        installmentPlans: parsed.installmentPlans ?? [],
-        cheques: parsed.cheques ?? [],
-        debts: parsed.debts ?? [],
-        settings: withSettingsDefaults({
-          ...emptySnapshot().settings,
-          ...parsed.settings,
-        }),
-      };
-      return migrateWealthSnapshot(merged);
+      return this.decode(raw);
     } catch {
       // Keep the unreadable bytes: the next save() replaces KEY with an empty snapshot.
       this.driver.set(`${KEY}.corrupt.${Date.now()}`, raw);
       return emptySnapshot();
+    }
+  }
+
+  hasRestorePoint(): boolean {
+    return Boolean(this.driver.get(RESTORE_POINT_KEY));
+  }
+
+  readRestorePoint(): FinanceSnapshot | null {
+    const raw = this.driver.get(RESTORE_POINT_KEY);
+    return raw ? this.decode(raw) : null;
+  }
+
+  clearRestorePoint(): void {
+    this.driver.set(RESTORE_POINT_KEY, '');
+  }
+
+  replaceWithRestorePoint(snapshot: FinanceSnapshot): void {
+    const current = this.driver.get(KEY) ?? JSON.stringify(emptySnapshot(snapshot.profile.id));
+    const previousRestorePoint = this.driver.get(RESTORE_POINT_KEY) ?? '';
+    this.driver.set(RESTORE_POINT_KEY, current);
+    try {
+      this.save(snapshot);
+    } catch (err) {
+      // The active snapshot was not replaced. Keep the earlier rollback if possible.
+      this.driver.set(RESTORE_POINT_KEY, previousRestorePoint);
+      throw err;
     }
   }
 
@@ -69,4 +80,21 @@ export class LocalFinanceDb {
   }
 
   private readonly sectionCache = new Map<string, { ref: unknown; json: string }>();
+
+  private decode(raw: string): FinanceSnapshot {
+    const parsed = JSON.parse(raw) as FinanceSnapshot;
+    const defaults = emptySnapshot();
+    return migrateWealthSnapshot({
+      ...defaults,
+      ...parsed,
+      version: SCHEMA_VERSION,
+      goals: parsed.goals ?? [],
+      recurring: parsed.recurring ?? [],
+      netWorthHistory: parsed.netWorthHistory ?? [],
+      installmentPlans: parsed.installmentPlans ?? [],
+      cheques: parsed.cheques ?? [],
+      debts: parsed.debts ?? [],
+      settings: withSettingsDefaults({ ...defaults.settings, ...parsed.settings }),
+    });
+  }
 }

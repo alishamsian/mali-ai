@@ -1,3 +1,5 @@
+import { isCategoryId } from '../../constants/categories';
+
 type Row = Record<string, unknown>;
 const object = (v: unknown): v is Row => Boolean(v && typeof v === 'object' && !Array.isArray(v));
 const text = (v: unknown) => typeof v === 'string';
@@ -40,6 +42,20 @@ export function backupSectionsValid(data: unknown): boolean {
   }
   const s = data.settings;
   if (object(s)) {
+    for (const key of ['hideBalances', 'reducedMotion', 'notificationsEnabled', 'budgetAlertsEnabled', 'smsProcessingEnabled', 'onboardingCompleted', 'appLockEnabled', 'biometricUnlock', 'guestPreviewActive', 'insightsEnabled', 'autoPriceUpdates']) {
+      if (s[key] != null && typeof s[key] !== 'boolean') return false;
+    }
+    if ((s.displayCurrency != null && !oneOf(s.displayCurrency, ['IRR', 'IRT'])) ||
+      (s.theme != null && !oneOf(s.theme, ['light', 'dark', 'system'])) ||
+      (s.calendar != null && !oneOf(s.calendar, ['jalali', 'gregorian'])) ||
+      (s.financialMonthStartDay != null && (!Number.isInteger(s.financialMonthStartDay) || (s.financialMonthStartDay as number) < 1 || (s.financialMonthStartDay as number) > 28))) return false;
+    if (s.notificationPrefs != null && (!object(s.notificationPrefs) ||
+      !['transactions', 'assets', 'budgets', 'goals', 'system'].every(k => typeof (s.notificationPrefs as Row)[k] === 'boolean'))) return false;
+    for (const key of ['annualInflationPct', 'usdRateRial', 'lastImportedTimestamp', 'lastSuccessfulSmsSyncSmsDate']) {
+      if (s[key] != null && !amount(s[key])) return false;
+    }
+    if (s.defaultAccountId != null && !text(s.defaultAccountId)) return false;
+    if (s.allocationTargets != null && (!object(s.allocationTargets) || !Object.values(s.allocationTargets).every(v => amount(v) && (v as number) <= 100))) return false;
     for (const key of ['selectedBankIds', 'dismissedMomentIds']) {
       if (s[key] != null && (!Array.isArray(s[key]) || !(s[key] as unknown[]).every(text))) {
         return false;
@@ -72,23 +88,23 @@ export function backupSectionsValid(data: unknown): boolean {
     ) &&
     rows(
       data.budgetCategories,
-      r => strings(r, ['budgetId', 'categoryId']) && amount(r.limitRial),
+      r => text(r.budgetId) && isCategoryId(r.categoryId) && amount(r.limitRial),
     ) &&
     rows(
       data.goals,
       r =>
-        strings(r, ['title', 'kind', 'createdAt', 'updatedAt']) &&
+        strings(r, ['title', 'createdAt', 'updatedAt']) && oneOf(r.kind, ['travel', 'debt', 'savings', 'other']) &&
         amounts(r, ['targetRial', 'savedRial']),
     ) &&
     rows(
       data.recurring,
       r =>
-        strings(r, ['merchant', 'categoryId']) &&
+        text(r.merchant) && isCategoryId(r.categoryId) &&
         amount(r.amountRial) &&
         oneOf(r.frequency, ['weekly', 'monthly', 'yearly']) &&
         date(r.nextExpectedDate),
     ) &&
-    rows(data.rules, r => strings(r, ['matcher', 'categoryId', 'createdAt'])) &&
+    rows(data.rules, r => strings(r, ['matcher', 'createdAt']) && isCategoryId(r.categoryId)) &&
     rows(
       data.transfers,
       r =>

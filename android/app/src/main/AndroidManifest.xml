@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />
 
+    <!-- Manual entry works on devices without a SIM or telephony hardware. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <!-- Android 11+ package visibility: lets SpeechRecognizer find the system speech service. -->
     <queries>
         <intent>

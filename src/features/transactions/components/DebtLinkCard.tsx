@@ -23,6 +23,7 @@ export function DebtLinkCard({ tx }: { tx: Transaction }) {
   const { colors } = useAppTheme();
   const dict = t().transactions;
   const debts = useFinanceStore(s => s.snapshot.debts);
+  const hidden = useFinanceStore(s => s.snapshot.settings.hideBalances);
   const link = useFinanceStore(s => s.linkTransactionToDebt);
   const unlink = useFinanceStore(s => s.unlinkTransactionDebt);
   const [open, setOpen] = useState(false);
@@ -142,7 +143,7 @@ export function DebtLinkCard({ tx }: { tx: Transaction }) {
                   <AppText style={styles.title}>{d.person}</AppText>
                   <AppText style={styles.sub}>
                     {interpolate(dict.debtRemaining, {
-                      amount: formatCompactToman(debtRemainingRial(d)),
+                      amount: hidden ? '••••' : formatCompactToman(debtRemainingRial(d)),
                     })}
                   </AppText>
                 </PressScale>

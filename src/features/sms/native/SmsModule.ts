@@ -156,18 +156,17 @@ export async function readSenderSamples(input: {
   perSender?: number;
 }): Promise<SenderSample[]> {
   if (Platform.OS !== 'android' || !MaliSmsModule?.readSenderSamples) {
-    return [];
+    throw new Error('sms-sender-reader-unavailable');
   }
-  try {
-    const groups = await MaliSmsModule.readSenderSamples(
-      input.minDateMs,
-      input.recentFromMs,
-      input.perSender ?? 5,
-    );
-    return (groups ?? []).map(g => ({ ...g, rows: (g.rows ?? []).map(mapRow) }));
-  } catch {
-    return [];
+  const groups = await MaliSmsModule.readSenderSamples(
+    input.minDateMs,
+    input.recentFromMs,
+    input.perSender ?? 5,
+  );
+  if (!Array.isArray(groups)) {
+    throw new Error('invalid-sms-sender-samples');
   }
+  return groups.map(g => ({ ...g, rows: (g.rows ?? []).map(mapRow) }));
 }
 
 /** ALL SMS from a known bank sender in range — no body keyword filter. */
@@ -179,20 +178,19 @@ export async function readBankSenderBatch(input: {
   limit?: number;
 }): Promise<NormalizedInboxSms[]> {
   if (Platform.OS !== 'android' || !MaliSmsModule?.readBankSenderBatch) {
-    return [];
+    throw new Error('bank-sms-reader-unavailable');
   }
-  try {
-    const rows = await MaliSmsModule.readBankSenderBatch(
-      input.sender,
-      input.minDateMs,
-      input.maxDateMs,
-      input.offset,
-      input.limit ?? 200,
-    );
-    return (rows ?? []).map(mapRow);
-  } catch {
-    return [];
+  const rows = await MaliSmsModule.readBankSenderBatch(
+    input.sender,
+    input.minDateMs,
+    input.maxDateMs,
+    input.offset,
+    input.limit ?? 200,
+  );
+  if (!Array.isArray(rows)) {
+    throw new Error('bank-sms-page-unavailable');
   }
+  return rows.map(mapRow);
 }
 
 export async function countBankSenderInRange(

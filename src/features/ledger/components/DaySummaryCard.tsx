@@ -86,7 +86,7 @@ export function DaySummaryCard({
             <WeekSpendChart
               values={trend}
               labels={trendLabels}
-              color={colors.income}
+              color={colors.primary}
               gridColor={colors.border}
               width={chartWidth}
             />

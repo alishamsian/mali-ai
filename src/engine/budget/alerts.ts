@@ -1,7 +1,7 @@
-import { currentMonthWindow } from '../insights/monthPeriod';
-import type { UserSettings, BudgetCategory, CategoryId, Transaction } from '../../types/finance';
-import { categoryTotals, isExpenseLike } from '../insights/analytics';
-import { startOfJalaliMonth } from '../../utils/dates/jalali';
+import { currentMonthWindow, financialMonthStart, transactionsInPeriod, type FinancialMonthSettings } from '../insights/monthPeriod';
+import type { Budget, BudgetCategory, CategoryId, Transaction } from '../../types/finance';
+import { categoryTotals } from '../insights/analytics';
+import { currentMonthlyBudget } from '../insights/safeToSpend';
 
 export const BUDGET_WARN_RATIO = 0.8;
 
@@ -12,34 +12,31 @@ export interface BudgetAlert {
   ratio: number;
 }
 
-/** شروع ماه مالی شمسی — هم‌تراز با داشبورد */
 /** Start of the current financial month (the user's start day); calendar month without settings. */
 export function monthStartMs(
   now = new Date(),
-  settings?: Pick<Partial<UserSettings>, 'financialMonthStartDay' | 'calendar'>,
+  settings: FinancialMonthSettings = {},
 ): number {
-  return settings
-    ? currentMonthWindow(settings, now).start.getTime()
-    : startOfJalaliMonth(now.toISOString()).getTime();
+  return financialMonthStart({ settings }, now).getTime();
 }
 
 export function budgetAlerts(
   input: {
     transactions: Transaction[];
     budgetCategories: BudgetCategory[];
-    settings: { budgetAlertsEnabled: boolean } & Pick<Partial<UserSettings>, 'financialMonthStartDay' | 'calendar'>;
+    budgets?: Budget[];
+    settings: { budgetAlertsEnabled: boolean } & FinancialMonthSettings;
   },
   now = new Date(),
 ): BudgetAlert[] {
   if (!input.settings.budgetAlertsEnabled) {
     return [];
   }
-  const start = monthStartMs(now, input.settings);
-  const spent = categoryTotals(
-    input.transactions.filter(tx => isExpenseLike(tx) && Date.parse(tx.transactionDate) >= start),
-  );
+  const { start, end } = currentMonthWindow(input.settings, now);
+  const spent = categoryTotals(transactionsInPeriod(input.transactions, start, end, now));
+  const budget = input.budgets ? currentMonthlyBudget({ budgets: input.budgets }) : undefined;
   return input.budgetCategories
-    .filter(c => c.limitRial > 0)
+    .filter(c => c.limitRial > 0 && (!input.budgets || c.budgetId === budget?.id))
     .map(c => {
       const usedRial = spent[c.categoryId] ?? 0;
       return {

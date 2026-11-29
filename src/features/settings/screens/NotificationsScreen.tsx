@@ -103,7 +103,7 @@ export function NotificationsScreen({
         {reviewTx.map(tx => (
           <GlassCard key={tx.id}>
             <AppText>{tx.merchant ?? tx.type}</AppText>
-            <AppText variant="caption">{formatTomanLabel(tx.amountRial)}</AppText>
+            <AppText variant="caption">{settings.hideBalances ? '••••' : formatTomanLabel(tx.amountRial)}</AppText>
             <View style={styles.row}>
               <PrimaryButton label={dict.sms.confirm} onPress={() => confirm(tx.id)} />
               <Pressable onPress={() => navigation.navigate('TransactionDetails', { id: tx.id })}>

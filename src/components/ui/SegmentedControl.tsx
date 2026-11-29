@@ -21,12 +21,12 @@ export function SegmentedControl<T extends string>({
     return {
       track: {
         flexDirection: 'row-reverse',
-        backgroundColor: glass ? colors.glass : theme.palette.surfaceSolid,
+        backgroundColor: glass ? colors.backgroundAlt : theme.palette.surfaceSolid,
         borderRadius: glass ? 999 : 14,
         padding: 4,
         gap: 4,
         borderWidth: 1,
-        borderColor: glass ? colors.glassBorder : colors.border,
+        borderColor: glass ? colors.backgroundAlt : colors.border,
       },
       segment: {
         flex: 1,
@@ -37,7 +37,7 @@ export function SegmentedControl<T extends string>({
         paddingHorizontal: 8,
       },
       segmentOn: glass
-        ? { backgroundColor: colors.primary }
+        ? { backgroundColor: colors.text }
         : {
             backgroundColor: theme.palette.primaryGlow,
             borderWidth: 1,

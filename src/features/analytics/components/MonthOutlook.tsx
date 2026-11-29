@@ -9,8 +9,8 @@ import { useAppTheme } from '../../../theme/ThemeBridge';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { formatTomanFromRial, formatCompactToman, displayUnitLabel } from '../../../utils/currency/money';
 import { toPersianDigits } from '../../../utils/numbers/digits';
-import { changeBreakdown, monthForecast } from '../../../engine/insights/forecast';
-import { upcomingDues } from '../../../engine/obligations/dues';
+import { changeBreakdown, forecastMonthlySpending } from '../../../engine/insights/forecast';
+import { currentMonthlyLimitRial } from '../../../engine/insights/safeToSpend';
 import { realMonthOverMonth } from '../../../engine/insights/inflation';
 
 /** Below this the forecast is noise: a few days of data in a brand-new app. */
@@ -19,36 +19,24 @@ const MIN_SPENT_RIAL = 10_000;
 const pct = (n: number) => toPersianDigits(Math.round(Math.abs(n)));
 
 /** Month-end forecast plus "why is this month different", for the analytics tab. */
-export function MonthOutlook({ hidden }: { hidden: boolean }) {
+export function MonthOutlook({ hidden, now }: { hidden: boolean; now: Date }) {
   const { colors } = useAppTheme();
   const dict = t().outlook;
   const categoryNames = t().categories;
   const transactions = useFinanceStore(s => s.snapshot.transactions);
+  const budgets = useFinanceStore(s => s.snapshot.budgets);
   const budgetCategories = useFinanceStore(s => s.snapshot.budgetCategories);
-  const plans = useFinanceStore(s => s.snapshot.installmentPlans);
+  const installmentPlans = useFinanceStore(s => s.snapshot.installmentPlans);
   const cheques = useFinanceStore(s => s.snapshot.cheques);
   const debts = useFinanceStore(s => s.snapshot.debts);
-  const calendar = useFinanceStore(s => s.snapshot.settings.calendar) ?? 'jalali';
-  const startDay = useFinanceStore(s => s.snapshot.settings.financialMonthStartDay);
-  const monthSettings = useMemo(
-    () => ({ calendar, financialMonthStartDay: startDay }),
-    [calendar, startDay],
-  );
-  const inflationPct = useFinanceStore(s => s.snapshot.settings.annualInflationPct) ?? 35;
+  const settings = useFinanceStore(s => s.snapshot.settings);
+  const inflationPct = settings.annualInflationPct ?? 35;
 
-  const { forecast, breakdown, budgetRial } = useMemo(() => {
-    const now = new Date();
-    const first = monthForecast(transactions, now, 0, monthSettings);
-    const daysLeft = first.daysInMonth - first.day;
-    const scheduled = upcomingDues({ plans, cheques, debts }, now, daysLeft, calendar)
-      .filter(d => d.flow === 'out')
-      .reduce((s, d) => s + d.amountRial, 0);
-    return {
-      forecast: monthForecast(transactions, now, scheduled, monthSettings),
-      breakdown: changeBreakdown(transactions, now, 5, monthSettings),
-      budgetRial: budgetCategories.reduce((s, c) => s + (c.limitRial > 0 ? c.limitRial : 0), 0),
-    };
-  }, [transactions, budgetCategories, plans, cheques, debts, calendar, monthSettings]);
+  const { forecast, breakdown } = useMemo(() => ({
+    forecast: forecastMonthlySpending({ transactions, settings, installmentPlans, cheques, debts }, now),
+    breakdown: changeBreakdown(transactions, now, 5, settings),
+  }), [transactions, installmentPlans, cheques, debts, settings, now]);
+  const budgetRial = currentMonthlyLimitRial({ budgets, budgetCategories }) ?? 0;
 
   const styles = useThemedStyles((c, th) => ({
     panel: { padding: 18, gap: 10 },

@@ -14,7 +14,9 @@ import { CategoryPickerField } from '../components/CategoryPickerField';
 import { DebtLinkCard } from '../components/DebtLinkCard';
 import { EXPENSE_CATEGORIES } from '../../../constants/categories';
 import { t, interpolate } from '../../../i18n';
-import { appAlert } from '../../../components/ui/AppAlert';
+import { appAlert, appToast } from '../../../components/ui/AppAlert';
+import { PickerField } from '../../../components/ui/PickerField';
+import { eligibleReviewAccounts, reviewNeedsAccountCheck } from '../../sms/review/reviewAccounts';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import { toJalaliLabel, toTimeLabel } from '../../../utils/dates/jalali';
 import {
@@ -121,8 +123,15 @@ export function TransactionDetailsScreen({
   const danger = glass ? '#B23A3A' : colors.expense;
   const dict = t();
   const tx = useFinanceStore(s => s.snapshot.transactions.find(x => x.id === route.params.id));
+  const transfer = useFinanceStore(s => tx?.manualTransferId
+    ? s.snapshot.transfers.find(link => link.id === tx.manualTransferId)
+    : undefined);
+  const fromName = useFinanceStore(s => s.snapshot.accounts.find(a => a.id === transfer?.sourceAccountId)?.name);
+  const toName = useFinanceStore(s => s.snapshot.accounts.find(a => a.id === transfer?.destinationAccountId)?.name);
   const hidden = useFinanceStore(s => s.snapshot.settings.hideBalances);
   const account = useFinanceStore(s => s.snapshot.accounts.find(a => a.id === tx?.accountId));
+  const accounts = useFinanceStore(s => s.snapshot.accounts);
+  const moveReviewedSms = useFinanceStore(s => s.moveReviewedSms);
   const confirm = useFinanceStore(s => s.confirmTransaction);
   const recategorize = useFinanceStore(s => s.recategorizeTransaction);
   // After a manual category change, offer to fix the merchant's other transactions too.
@@ -341,6 +350,7 @@ export function TransactionDetailsScreen({
     }
     return tx.direction === 'in' ? ['income', 'other'] : EXPENSE_CATEGORIES;
   }, [tx]);
+  const reviewAccounts = useMemo(() => tx ? eligibleReviewAccounts(accounts, tx) : [], [accounts, tx]);
 
   if (!tx) {
     return null;
@@ -354,7 +364,10 @@ export function TransactionDetailsScreen({
   const bankLabel = account?.bankId ? resolveBankName(account.bankId) : dict.banks.generic;
   const moneyUnit =
     getDisplayCurrencyPreference() === 'IRR' ? dict.common.rial : displayUnitLabel();
-  const title = tx.merchant ?? dict.categories[tx.categoryId];
+  const title = tx.balanceReconciliation ? dict.health.correction : tx.merchant ?? dict.categories[tx.categoryId];
+  const deleteLabel = transfer
+    ? armed ? dict.transactions.deleteTransferConfirm : dict.swipe.deleteTransfer
+    : armed ? dict.transactions.deleteConfirm : dict.transactions.delete;
   const sign = flow === 'income' ? '+' : flow === 'expense' ? '−' : '';
   const parserLabel = tx.parserVersion ? `v${tx.parserVersion}` : dict.transactions.parserUnknown;
   const confidencePct = Math.round(tx.confidence * 100);
@@ -432,7 +445,12 @@ export function TransactionDetailsScreen({
 
           <View style={styles.chips}>
             <View style={styles.chip}>
-              <AppText variant="caption">{account?.name ?? bankLabel}</AppText>
+              <AppText variant="caption">
+                {transfer ? interpolate(dict.add.transferAccounts, {
+                  from: fromName ?? dict.transactions.removedAccount,
+                  to: toName ?? dict.transactions.removedAccount,
+                }) : account?.name ?? bankLabel}
+              </AppText>
             </View>
             {tx.cardLast4 ? (
               <View style={styles.chip}>
@@ -453,7 +471,7 @@ export function TransactionDetailsScreen({
           {dict.transactions.info}
         </AppText>
         <GlassPanel radius={24} style={styles.section}>
-          <View
+          {!transfer ? <View
             style={[styles.categoryBlock, needsCategoryConfirm ? styles.categoryBlockWarn : null]}>
             {needsCategoryConfirm ? (
               <AppText
@@ -473,13 +491,43 @@ export function TransactionDetailsScreen({
                 }
               }}
             />
-          </View>
+          </View> : null}
           <InfoRow
             label={dict.transactions.confidence}
             value={confidenceLabel}
             valueColor={confidencePct >= 100 ? colors.income : colors.warning}
           />
-          <InfoRow label={dict.transactions.account} value={account?.name ?? '—'} />
+          {transfer ? <>
+            <InfoRow label={dict.add.fromAccount} value={fromName ?? dict.transactions.removedAccount} />
+            <InfoRow label={dict.add.toAccount} value={toName ?? dict.transactions.removedAccount} />
+          </> : <InfoRow label={dict.transactions.account} value={account?.name ?? '—'} />}
+          {reviewAccounts.length > 0 ? (
+            <View style={styles.categoryBlock}>
+              {reviewNeedsAccountCheck(accounts, tx) ? (
+                <AppText variant="caption" style={styles.categoryHint}>{dict.sms.reviewAccount}</AppText>
+              ) : null}
+              <PickerField
+                title={dict.sms.changeReviewAccount}
+                placeholder={dict.sms.changeReviewAccount}
+                sections={[{ id: 'accounts', title: dict.transactions.account, items: reviewAccounts.map(option => ({
+                  id: option.id,
+                  label: option.name,
+                  subtitle: option.cardLast4 ? `•••• ${toPersianDigits(option.cardLast4)}` : undefined,
+                })) }]}
+                onSelect={id => {
+                  const undoMove = moveReviewedSms(tx.id, id);
+                  if (!undoMove) {
+                    appToast(dict.sms.reviewMoveFailed);
+                    return;
+                  }
+                  appToast(dict.sms.reviewAccountChanged, {
+                    label: dict.sms.undo,
+                    onPress: () => { if (!undoMove()) appToast(dict.swipe.undoFailed); },
+                  });
+                }}
+              />
+            </View>
+          ) : null}
           {tx.receiptCode ? (
             <InfoRow
               label={dict.transactions.receiptCode}
@@ -488,7 +536,7 @@ export function TransactionDetailsScreen({
           ) : null}
           <InfoRow
             label={dict.transactions.source}
-            value={sourceLabel(tx.source, dict.transactions)}
+            value={tx.balanceReconciliation ? dict.health.correction : sourceLabel(tx.source, dict.transactions)}
             last
           />
         </GlassPanel>
@@ -552,9 +600,15 @@ export function TransactionDetailsScreen({
           </GlassPanel>
         ) : null}
 
-        <DebtLinkCard tx={tx} />
+        {tx.balanceReconciliation ? <AppText style={styles.mergedNote}>{dict.health.fixExplain}</AppText> : <DebtLinkCard tx={tx} />}
 
         <View style={styles.actions}>
+          {transfer ? (
+            <PrimaryButton
+              label={dict.add.editTransfer}
+              onPress={() => navigation.navigate('AddTransaction', { editTransferId: transfer.id })}
+            />
+          ) : null}
           {needsCategoryConfirm ? (
             <PrimaryButton
               label={dict.transactions.confirmCategory}
@@ -576,11 +630,15 @@ export function TransactionDetailsScreen({
               setArmed(true);
               return;
             }
-            remove(tx.id);
-            navigation.goBack();
+            try {
+              if (remove(tx.id).length) navigation.goBack();
+              else appAlert(dict.swipe.deleteFailed);
+            } catch {
+              appAlert(dict.swipe.deleteFailed);
+            }
           }}
           accessibilityRole="button"
-          accessibilityLabel={armed ? dict.transactions.deleteConfirm : dict.transactions.delete}
+          accessibilityLabel={deleteLabel}
           style={[
             styles.delete,
             armed
@@ -592,7 +650,7 @@ export function TransactionDetailsScreen({
           ]}>
           <Trash2 color={armed ? '#FFFFFF' : danger} size={18} strokeWidth={2} />
           <AppText style={[styles.deleteText, { color: armed ? '#FFFFFF' : danger }]}>
-            {armed ? dict.transactions.deleteConfirm : dict.transactions.delete}
+            {deleteLabel}
           </AppText>
         </PressScale>
       </ScrollView>

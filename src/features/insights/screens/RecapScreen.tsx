@@ -13,11 +13,13 @@ import { PrimaryButton } from '../../../components/ui/PrimaryButton';
 import { EmptyState } from '../../../components/feedback/EmptyState';
 import { interpolate, t } from '../../../i18n';
 import { formatTomanLabel } from '../../../utils/currency/money';
-import { toJalaliMonthYear } from '../../../utils/dates/jalali';
-import { useFinanceStore, selectMonthStats } from '../../../store/finance/store';
+import { useFinanceStore } from '../../../store/finance/store';
+import { useReportingDate } from '../../../hooks/useReportingDate';
+import { monthlyTotals } from '../../../engine/insights/analytics';
 import { buildProIntel } from '../../../engine/insights/pro';
 import { buildRecapShareMessage } from '../../../engine/insights/recapShare';
-import { financialMonthTransactions } from '../../../engine/insights/monthPeriod';
+import { financialMonthStart, financialMonthTransactions } from '../../../engine/insights/monthPeriod';
+import { financialMonthLabel } from '../../../engine/insights/spendSeries';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import { MoneyFlowCard } from '../../analytics/components/MoneyFlowCard';
 import { hapticSuccess } from '../../../utils/haptics';
@@ -44,7 +46,6 @@ export function RecapScreen({
   const insets = useSafeAreaInsets();
   const snapshot = useFinanceStore(s => s.snapshot);
   const hidden = snapshot.settings.hideBalances;
-  const stats = selectMonthStats(snapshot);
   const dict = t();
   const { mode } = useAppTheme();
   const isLight = mode === 'light';
@@ -53,15 +54,18 @@ export function RecapScreen({
   const mask = (value: string) => (hidden ? '••••' : value);
   const total = snapshot.accounts.reduce((s, a) => s + a.balanceRial, 0);
   const { transactions, settings, profile } = snapshot;
+  const now = useReportingDate(transactions);
   const monthTx = useMemo(
-    () => financialMonthTransactions({ transactions, settings }),
-    [transactions, settings],
+    () => financialMonthTransactions({ transactions, settings }, 0, now),
+    [transactions, settings, now],
   );
+  const stats = useMemo(() => monthlyTotals(monthTx), [monthTx]);
   const intel = useMemo(
-    () => buildProIntel(transactions, total, new Date(), { transactions, settings, profile }),
-    [transactions, settings, profile, total],
+    () => buildProIntel(transactions, total, now, { transactions, settings, profile }),
+    [transactions, settings, profile, total, now],
   );
-  const period = toJalaliMonthYear(new Date().toISOString());
+  const { day, month, year } = financialMonthLabel(financialMonthStart({ settings }, now), settings);
+  const period = `${day > 1 ? `${toPersianDigits(day)} ` : ''}${month} ${toPersianDigits(year)}`;
   const report = buildRecapShareMessage(dict, intel, stats, total, hidden, period);
 
   const styles = useThemedStyles((c, _t) => ({

@@ -1,10 +1,10 @@
-import type { FinanceSnapshot } from '../../database/schema/snapshot';
-import { withSettingsDefaults } from '../../features/settings/lib/settingsDefaults';
 import { toJalaliYmd } from '../../utils/dates/jalali';
 import type { Transaction, UserSettings } from '../../types/finance';
 
+export type FinancialMonthSettings = Pick<Partial<UserSettings>, 'calendar' | 'financialMonthStartDay'>;
+
 /** The only snapshot fields the month window reads (keeps memo dependencies exact). */
-export type MonthWindowInput = Pick<FinanceSnapshot, 'transactions' | 'settings'>;
+export type MonthWindowInput = { transactions: Transaction[]; settings: FinancialMonthSettings };
 
 /** Day of the month (1-based) of a local date in some calendar. */
 export type DayOfMonth = (date: Date) => number;
@@ -54,11 +54,37 @@ export function financialPeriodStart(
   return addDays(shiftMonthStart(monthStart, offsetMonths, dayOfMonth), startDay - 1);
 }
 
-export function financialMonthStart(snapshot: MonthWindowInput, now = new Date(), offsetMonths = 0): Date {
-  const settings = withSettingsDefaults(snapshot.settings);
-  const startDay = Math.min(28, Math.max(1, settings.financialMonthStartDay ?? 1));
+export function financialMonthStart(
+  { settings }: Pick<MonthWindowInput, 'settings'>,
+  now = new Date(),
+  offsetMonths = 0,
+): Date {
+  const day = settings.financialMonthStartDay ?? 1;
+  const startDay = Number.isFinite(day) ? Math.min(28, Math.max(1, Math.round(day))) : 1;
   const dayOfMonth = settings.calendar === 'gregorian' ? gregorianDay : jalaliDay;
   return financialPeriodStart(now, startDay, offsetMonths, dayOfMonth);
+}
+
+/** Periods are start-inclusive and end-exclusive. Actuals include the as-of instant. */
+export function transactionsInPeriod(
+  transactions: Transaction[],
+  start: Date,
+  end: Date,
+  asOf?: Date,
+): Transaction[] {
+  const startMs = start.getTime();
+  const endMs = end.getTime();
+  const asOfMs = asOf?.getTime() ?? Infinity;
+  return transactions.filter(tx => {
+    const at = Date.parse(tx.transactionDate);
+    return at >= startMs && at < endMs && at <= asOfMs;
+  });
+}
+
+export function transactionsThrough(transactions: Transaction[], asOf: Date): Transaction[] {
+  const asOfMs = asOf.getTime();
+  const actual = transactions.filter(tx => Date.parse(tx.transactionDate) <= asOfMs);
+  return actual.length === transactions.length ? transactions : actual;
 }
 
 export function financialMonthTransactions(
@@ -67,17 +93,22 @@ export function financialMonthTransactions(
   now = new Date(),
 ): Transaction[] {
   const start = financialMonthStart(snapshot, now, offsetMonths);
-  const end =
-    offsetMonths === 0 ? now : financialMonthStart(snapshot, now, offsetMonths + 1);
-  const startMs = start.getTime();
-  const endMs = end.getTime();
-  return snapshot.transactions.filter(tx => {
-    const t = Date.parse(tx.transactionDate);
-    return t >= startMs && t < endMs;
-  });
+  const end = financialMonthStart(snapshot, now, offsetMonths + 1);
+  return transactionsInPeriod(snapshot.transactions, start, end, now);
 }
 
-const DAY_MS = 86_400_000;
+export function localDaysBetween(start: Date, end: Date): number {
+  const day = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return (day(end) - day(start)) / 86_400_000;
+}
+
+/** Same local day offset and time of day in an earlier financial month. */
+export function sameTimeInMonth(now: Date, day: number, monthStart: Date): Date {
+  const date = new Date(monthStart);
+  date.setDate(date.getDate() + day - 1);
+  date.setHours(now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds());
+  return date;
+}
 
 export interface MonthWindow {
   start: Date;
@@ -95,12 +126,10 @@ export interface MonthWindow {
  * alerts, forecasts and Home all use this, so «this month» means the same everywhere.
  */
 export function currentMonthWindow(
-  settings: Pick<Partial<UserSettings>, 'financialMonthStartDay' | 'calendar'>,
+  settings: FinancialMonthSettings,
   now = new Date(),
 ): MonthWindow {
-  const startDay = Math.min(28, Math.max(1, settings.financialMonthStartDay ?? 1));
-  const dayOfMonth = settings.calendar === 'gregorian' ? gregorianDay : jalaliDay;
-  const at = (offset: number) => financialPeriodStart(now, startDay, offset, dayOfMonth);
+  const at = (offset: number) => financialMonthStart({ settings }, now, offset);
   const start = at(0);
   const end = at(1);
   const previousStart = at(-1);
@@ -108,7 +137,19 @@ export function currentMonthWindow(
     start,
     end,
     previousStart,
-    day: Math.floor((now.getTime() - start.getTime()) / DAY_MS) + 1,
-    daysInMonth: Math.round((end.getTime() - start.getTime()) / DAY_MS),
+    day: localDaysBetween(start, now) + 1,
+    daysInMonth: localDaysBetween(start, end),
+  };
+}
+
+export function comparableMonthTransactions(
+  transactions: Transaction[],
+  window: MonthWindow,
+  now: Date,
+) {
+  const previousAsOf = sameTimeInMonth(now, window.day, window.previousStart);
+  return {
+    current: transactionsInPeriod(transactions, window.start, window.end, now),
+    previous: transactionsInPeriod(transactions, window.previousStart, window.start, previousAsOf),
   };
 }

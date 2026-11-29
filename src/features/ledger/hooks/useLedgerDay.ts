@@ -1,14 +1,16 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { jalaliDayKey } from '../../../utils/dates/jalali';
+import type { Transaction } from '../../../types/finance';
 
 /** null selection follows today; explicit historical selections survive midnight/focus. */
-export function useLedgerDay() {
+export function useLedgerDay(transactions: Transaction[]) {
   const [now, setNow] = useState(() => new Date());
   const [selection, setSelection] = useState<string | null>(null);
   const today = jalaliDayKey(now);
   const refreshDate = useCallback(() => setNow(new Date()), []);
+  useEffect(refreshDate, [refreshDate, transactions]);
 
   useFocusEffect(
     useCallback(() => {

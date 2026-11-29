@@ -20,15 +20,16 @@ import { categoryIcons } from '../../../components/lists/TransactionRow';
 import { t, interpolate } from '../../../i18n';
 import { formatTomanFromRial, displayUnitLabel } from '../../../utils/currency/money';
 import { toPersianDigits } from '../../../utils/numbers/digits';
-import { jalaliDayKey, shiftJalaliDayKey, todayJalaliKey, toJalaliMonthYear } from '../../../utils/dates/jalali';
 import { useFinanceStore } from '../../../store/finance/store';
-import { categoryTotals, isExpenseLike, percentChange } from '../../../engine/insights/analytics';
+import { useReportingDate } from '../../../hooks/useReportingDate';
+import { categoryTotals, netExpenseRial, percentChange } from '../../../engine/insights/analytics';
+import { comparableMonthTransactions, currentMonthWindow } from '../../../engine/insights/monthPeriod';
 import {
-  JALALI_MONTHS,
+  financialMonthLabel,
   monthsSpendSeries,
   weekSpendSeries,
 } from '../../../engine/insights/spendSeries';
-import type { CategoryId, Transaction } from '../../../types/finance';
+import type { CategoryId } from '../../../types/finance';
 import type { RootStackParamList } from '../../../app/navigation/types';
 import { useAppTheme } from '../../../theme/ThemeBridge';
 import { theme } from '../../../theme';
@@ -36,10 +37,6 @@ import { theme } from '../../../theme';
 type Period = 'week' | 'months';
 const PERIODS: Period[] = ['week', 'months'];
 const MAX_CATEGORIES = 6;
-
-function inKeys(transactions: Transaction[], keys: Set<string>): Transaction[] {
-  return transactions.filter(tx => isExpenseLike(tx) && keys.has(jalaliDayKey(tx.transactionDate)));
-}
 
 export function AnalyticsScreen({
   embedded = false,
@@ -52,33 +49,39 @@ export function AnalyticsScreen({
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { colors } = useAppTheme();
   const dict = t();
-  const snapshot = useFinanceStore(s => s.snapshot);
-  const hidden = snapshot.settings.hideBalances;
+  const transactions = useFinanceStore(s => s.snapshot.transactions);
+  const settings = useFinanceStore(s => s.snapshot.settings);
+  const hidden = settings.hideBalances;
   const [period, setPeriod] = useState<Period>('week');
-  const todayKey = todayJalaliKey();
+  const now = useReportingDate(transactions);
+  const window = useMemo(() => currentMonthWindow(settings, now), [settings, now]);
+  const monthLabel = financialMonthLabel(window.start, settings);
 
-  const series = useMemo(
-    () =>
-      period === 'week'
-        ? weekSpendSeries(snapshot.transactions, todayKey)
-        : monthsSpendSeries(snapshot.transactions, todayKey),
-    [snapshot.transactions, period, todayKey],
-  );
+  const { series, current, previous, total, previousTotal } = useMemo(() => {
+    if (period === 'week') {
+      const week = weekSpendSeries(transactions, now);
+      return {
+        series: week,
+        current: week.currentTransactions,
+        previous: week.previousTransactions,
+        total: week.currentTotal,
+        previousTotal: week.previousToDate,
+      };
+    }
+    const months = comparableMonthTransactions(transactions, window, now);
+    return {
+      series: monthsSpendSeries(transactions, now, settings),
+      ...months,
+      total: netExpenseRial(months.current),
+      previousTotal: netExpenseRial(months.previous),
+    };
+  }, [transactions, now, period, settings, window]);
   const [selected, setSelected] = useState<number | null>(null);
   const sel = selected ?? series.todayIndex;
 
-  // Headline: this week so far vs last week to the same day; or this month vs last month.
-  const headline = useMemo(() => {
-    if (period === 'week') {
-      return { total: series.currentTotal, previous: series.previousToDate };
-    }
-    const last = series.points[series.points.length - 1];
-    const before = series.points[series.points.length - 2];
-    return { total: last?.current ?? 0, previous: before?.current ?? 0 };
-  }, [period, series]);
-  const delta = percentChange(headline.total, headline.previous);
+  const delta = percentChange(total, previousTotal);
   const deltaLabel =
-    headline.previous === 0
+    previousTotal === 0
       ? null
       : Math.abs(delta) < 1
         ? dict.analytics.deltaFlat
@@ -92,29 +95,12 @@ export function AnalyticsScreen({
                 : dict.analytics.deltaMoreMonth,
             { pct: toPersianDigits(Math.round(Math.abs(delta))) },
           );
-  const monthName = JALALI_MONTHS[Number(todayKey.split('-')[1]) - 1];
-
   const categories = useMemo(() => {
-    let current: Transaction[];
-    let previous: Transaction[];
-    if (period === 'week') {
-      const offsets = series.points.map((_, i) => i - series.todayIndex).filter(o => o <= 0);
-      current = inKeys(snapshot.transactions, new Set(offsets.map(o => shiftJalaliDayKey(todayKey, o))));
-      previous = inKeys(snapshot.transactions, new Set(offsets.map(o => shiftJalaliDayKey(todayKey, o - 7))));
-    } else {
-      // Same calendar-month window as the chart, so list and headline always add up.
-      const [y, m] = todayKey.split('-').map(Number);
-      const monthKey = `${y}-${String(m).padStart(2, '0')}`;
-      const prevKey = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
-      const inMonth = (key: string) => (tx: Transaction) =>
-        isExpenseLike(tx) && jalaliDayKey(tx.transactionDate).startsWith(key);
-      current = snapshot.transactions.filter(inMonth(monthKey));
-      previous = snapshot.transactions.filter(inMonth(prevKey));
-    }
     const cur = categoryTotals(current);
     const prev = categoryTotals(previous);
     const sum = Object.values(cur).reduce((s, n) => s + n, 0);
     return (Object.entries(cur) as Array<[CategoryId, number]>)
+      .filter(([, amount]) => amount > 0)
       .sort((a, b) => b[1] - a[1])
       .slice(0, MAX_CATEGORIES)
       .map(([id, rial]) => {
@@ -122,7 +108,7 @@ export function AnalyticsScreen({
         const change = before === 0 ? null : percentChange(rial, before);
         return { id, rial, share: sum > 0 ? rial / sum : 0, change };
       });
-  }, [period, series, snapshot.transactions, todayKey]);
+  }, [current, previous]);
 
   const money = (rial: number) => (hidden ? '••••' : formatTomanFromRial(rial));
   const legend =
@@ -145,7 +131,7 @@ export function AnalyticsScreen({
       {!embedded ? (
         <ScreenHeader
           title={dict.analytics.title}
-          subtitle={toJalaliMonthYear(new Date().toISOString())}
+          subtitle={`${monthLabel.month} ${toPersianDigits(monthLabel.year)}`}
           onBack={() => navigation.goBack()}
         />
       ) : null}
@@ -166,12 +152,16 @@ export function AnalyticsScreen({
         <AppText style={[styles.caption, { color: colors.textSecondary }]}>
           {period === 'week'
             ? dict.analytics.captionWeek
-            : interpolate(dict.analytics.captionMonth, { month: monthName })}
+            : monthLabel.day > 1
+              ? interpolate(dict.analytics.captionMonthFrom, {
+                  date: `${toPersianDigits(monthLabel.day)} ${monthLabel.month}`,
+                })
+              : interpolate(dict.analytics.captionMonth, { month: monthLabel.month })}
         </AppText>
         <View style={styles.totalRow}>
           <AppText style={[styles.unit, { color: colors.textSecondary }]}>{displayUnitLabel()}</AppText>
           <AppText style={[styles.total, { color: colors.text }]} adjustsFontSizeToFit numberOfLines={1}>
-            {money(headline.total)}
+            {money(total)}
           </AppText>
         </View>
         {deltaLabel && !hidden ? (
@@ -195,13 +185,13 @@ export function AnalyticsScreen({
         </View>
       </View>
 
-      <MonthOutlook hidden={hidden} />
+      <MonthOutlook hidden={hidden} now={now} />
 
       <GlassPanel radius={30} style={styles.listPanel}>
         <View style={styles.pillWrap} pointerEvents="none">
           <GlassPanel strong radius={999} style={styles.pill}>
             <AppText style={[styles.pillText, { color: colors.text }]}>
-              {period === 'week' ? dict.analytics.listThisWeek : monthName}
+              {period === 'week' ? dict.analytics.listThisWeek : monthLabel.month}
             </AppText>
           </GlassPanel>
         </View>

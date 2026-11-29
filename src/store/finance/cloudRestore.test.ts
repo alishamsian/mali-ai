@@ -138,3 +138,25 @@ describe('enqueueFullUpload', () => {
     expect(queuedAccounts.length).toBe(snap.accounts.length);
   });
 });
+
+test('defers a cloud restore until a manual transfer has both sides', async () => {
+  const before = state().snapshot;
+  const marker = { categoryId: 'transfer', manualTransferId: 'cloud-pair', transferId: 'cloud-pair' } as const;
+  const outgoing = tx('cloud-leg-one', 'cloud-pair-a', marker);
+  const incoming = tx('cloud-leg-two', 'cloud-pair-b', { ...marker, direction: 'in', type: 'deposit' });
+  const accounts = [account('cloud-pair-a', 19_000), account('cloud-pair-b', 21_000)];
+  pullMock.mockResolvedValueOnce({
+    ok: true, records: { skipped: 0, accounts, transactions: [outgoing] },
+  });
+  await expect(state().restoreFromCloud()).resolves.toEqual({ ok: false, error: 'incomplete-transfer' });
+  expect(state().snapshot).toBe(before);
+
+  pullMock.mockResolvedValueOnce({
+    ok: true, records: { skipped: 0, accounts, transactions: [outgoing, incoming] },
+  });
+  await expect(state().restoreFromCloud()).resolves.toMatchObject({ ok: true, addedAccounts: 2, addedTransactions: 2 });
+  expect(state().snapshot.transfers.find(link => link.id === 'cloud-pair')).toMatchObject({
+    sourceAccountId: 'cloud-pair-a', destinationAccountId: 'cloud-pair-b', amountRial: 1_000,
+  });
+  expect(state().snapshot.accounts.filter(a => a.id.startsWith('cloud-pair')).map(a => a.balanceRial)).toEqual([19_000, 21_000]);
+});

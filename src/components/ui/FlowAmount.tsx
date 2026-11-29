@@ -14,26 +14,31 @@ export type FlowKind = 'income' | 'expense' | 'neutral';
 const SURFACE: Record<FlowKind, { dark: [string, string]; light: [string, string] }> = {
   income: {
     dark: ['rgba(110,231,183,0.18)', 'rgba(59,232,197,0.07)'],
-    light: ['rgba(15,138,98,0.16)', 'rgba(15,138,98,0.05)'],
+    light: ['#E7F5EF', '#E7F5EF'],
   },
   expense: {
     dark: ['rgba(242,164,156,0.2)', 'rgba(200,90,82,0.08)'],
-    light: ['rgba(196,92,86,0.16)', 'rgba(196,92,86,0.05)'],
+    light: ['#F1F2F7', '#F1F2F7'],
   },
   neutral: {
     dark: ['rgba(139,124,255,0.16)', 'rgba(139,124,255,0.06)'],
-    light: ['rgba(91,76,219,0.14)', 'rgba(91,76,219,0.05)'],
+    light: ['#EDEFFE', '#EDEFFE'],
   },
 };
 
-export function flowKindForTransaction(tx: Pick<Transaction, 'direction' | 'type' | 'transferId'>): FlowKind {
+export function flowKindForTransaction(
+  tx: Pick<Transaction, 'direction' | 'type' | 'transferId'>,
+): FlowKind {
   if (tx.transferId || tx.direction === 'internal') {
     return 'neutral';
   }
   return tx.direction === 'in' ? 'income' : 'expense';
 }
 
-export function flowTint(kind: FlowKind, colors: { income: string; expense: string; secondary: string }): string {
+export function flowTint(
+  kind: FlowKind,
+  colors: { income: string; expense: string; secondary: string },
+): string {
   if (kind === 'income') {
     return colors.income;
   }
@@ -52,14 +57,14 @@ export function flowIconSurface(
     kind === 'income'
       ? mode === 'dark'
         ? 'rgba(125,255,200,0.35)'
-        : 'rgba(15,138,98,0.28)'
+        : '#E7F5EF'
       : kind === 'expense'
-        ? mode === 'dark'
-          ? 'rgba(242,164,156,0.38)'
-          : 'rgba(196,92,86,0.3)'
-        : mode === 'dark'
-          ? 'rgba(139,124,255,0.32)'
-          : 'rgba(91,76,219,0.26)';
+      ? mode === 'dark'
+        ? 'rgba(242,164,156,0.38)'
+        : '#F1F2F7'
+      : mode === 'dark'
+      ? 'rgba(139,124,255,0.32)'
+      : '#EDEFFE';
   return { backgroundColor: bg, borderColor: border };
 }
 
@@ -83,11 +88,16 @@ export function FlowAmount({
   const tint = flowTint(kind, colors);
   const [bg] = SURFACE[kind][mode];
   const sign = kind === 'income' ? '+' : kind === 'expense' ? '−' : '';
-  const Icon = kind === 'income' ? ArrowDownLeft : kind === 'expense' ? ArrowUpRight : ArrowLeftRight;
+  const Icon =
+    kind === 'income' ? ArrowDownLeft : kind === 'expense' ? ArrowUpRight : ArrowLeftRight;
   const iconSize = size === 'lg' ? 20 : size === 'md' ? 14 : 12;
   const fontSize = size === 'lg' ? 26 : size === 'md' ? 15 : 13;
   const label =
-    kind === 'income' ? dict.flow.income : kind === 'expense' ? dict.flow.expense : dict.flow.transfer;
+    kind === 'income'
+      ? dict.flow.income
+      : kind === 'expense'
+      ? dict.flow.expense
+      : dict.flow.transfer;
 
   return (
     <View style={[styles.wrap, style]}>

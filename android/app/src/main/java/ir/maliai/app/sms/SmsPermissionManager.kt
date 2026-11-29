@@ -181,8 +181,10 @@ class SmsPermissionManager(private val ctx: ReactApplicationContext) :
                 selection,
                 args,
                 "${Telephony.Sms.DATE} ASC, ${Telephony.Sms._ID} ASC LIMIT $pageSize OFFSET $safeOffset",
-            )
+            ) ?: throw IllegalStateException("Bank SMS provider returned no cursor")
             promise.resolve(cursorToArray(cursor))
+        } catch (e: SecurityException) {
+            promise.reject("E_SMS_PERMISSION", e)
         } catch (e: Exception) {
             promise.reject("E_SMS_BANK_SENDER_BATCH", e)
         }
@@ -206,13 +208,14 @@ class SmsPermissionManager(private val ctx: ReactApplicationContext) :
             val recentFrom = recentFromMs.toLong()
             val counts = LinkedHashMap<String, IntArray>()
             val samples = HashMap<String, WritableArray>()
-            ctx.contentResolver.query(
+            val cursor = ctx.contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 PROJECTION,
                 "${Telephony.Sms.DATE} >= ?",
                 arrayOf(minDateMs.toLong().toString()),
                 "${Telephony.Sms.DATE} DESC",
-            )?.use { cursor ->
+            ) ?: throw IllegalStateException("SMS inbox returned no cursor")
+            cursor.use {
                 while (cursor.moveToNext()) {
                     val sender = cursor.getString(1) ?: continue
                     val c = counts.getOrPut(sender) { IntArray(3) }
@@ -355,12 +358,11 @@ class SmsPermissionManager(private val ctx: ReactApplicationContext) :
 
     private fun cursorToArray(cursor: Cursor?): WritableArray {
         val arr = Arguments.createArray()
-        if (cursor != null) {
-            while (cursor.moveToNext()) {
-                val body = cursor.getString(2) ?: continue
-                arr.pushMap(rowToMap(cursor, body))
+        cursor?.use { rows ->
+            while (rows.moveToNext()) {
+                val body = rows.getString(2) ?: continue
+                arr.pushMap(rowToMap(rows, body))
             }
-            cursor.close()
         }
         return arr
     }

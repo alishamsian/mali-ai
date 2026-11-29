@@ -3,9 +3,10 @@ import type { NotificationPreferences } from '../../types/finance';
 import { t, interpolate } from '../../i18n';
 import { formatTomanFromRial } from '../../utils/currency/money';
 import { toPersianDigits } from '../../utils/numbers/digits';
-import { budgetAlerts } from '../budget/alerts';
+import { budgetAlerts, monthStartMs } from '../budget/alerts';
 import { detectAnomalies } from '../insights/pro';
 import { isExpenseLike } from '../insights/analytics';
+import { weekSpendSeries } from '../insights/spendSeries';
 import { upcomingDues } from '../obligations/dues';
 import { jalaliDayKey } from '../../utils/dates/jalali';
 
@@ -21,7 +22,7 @@ export interface SmartAlert {
 export type AlertInput = Pick<
   FinanceSnapshot,
   'transactions' | 'budgetCategories' | 'recurring' | 'installmentPlans' | 'cheques' | 'debts' | 'settings'
->;
+> & Partial<Pick<FinanceSnapshot, 'budgets'>>;
 
 const DAY_MS = 86_400_000;
 const REMINDER_HOUR = 9;
@@ -41,7 +42,10 @@ function atHour(day: Date, hour: number): number {
 
 function budgetNow(input: AlertInput, now: Date): SmartAlert[] {
   const dict = t();
-  const month = jalaliDayKey(now).slice(0, 7);
+  const start = new Date(monthStartMs(now, input.settings));
+  const month = input.settings.calendar === 'gregorian'
+    ? `gregorian-${start.getFullYear()}-${start.getMonth() + 1}`
+    : jalaliDayKey(start).slice(0, 7);
   return budgetAlerts(input, now).map(a => {
     const name = dict.categories[a.categoryId];
     const over = a.ratio >= 1;
@@ -61,7 +65,7 @@ function anomaliesNow(input: AlertInput, now: Date): SmartAlert[] {
   const since = now.getTime() - DAY_MS;
   const fresh = new Set(
     input.transactions
-      .filter(tx => isExpenseLike(tx) && Date.parse(tx.transactionDate) >= since)
+      .filter(tx => isExpenseLike(tx) && Date.parse(tx.transactionDate) >= since && Date.parse(tx.transactionDate) <= now.getTime())
       .map(tx => tx.id),
   );
   if (fresh.size === 0) {
@@ -80,32 +84,21 @@ function anomaliesNow(input: AlertInput, now: Date): SmartAlert[] {
     }));
 }
 
-function spentBetween(input: AlertInput, from: number, to: number): number {
-  return input.transactions
-    .filter(tx => {
-      const at = Date.parse(tx.transactionDate);
-      return isExpenseLike(tx) && at >= from && at < to;
-    })
-    .reduce((sum, tx) => sum + tx.amountRial, 0);
-}
-
 /** Friday evening (last day of the Jalali week): this week's spend vs the week before. */
 function weekly(input: AlertInput, now: Date): SmartAlert[] {
   const dict = t().smartAlerts;
   const daysToFriday = (FRIDAY - now.getDay() + 7) % 7;
-  const friday = new Date(now.getTime() + daysToFriday * DAY_MS);
+  const friday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysToFriday);
   const key = `weekly:${jalaliDayKey(friday)}`;
   const fireAt = atHour(friday, WEEKLY_HOUR);
   if (now.getTime() < fireAt) {
     // Numbers would be stale by Friday; the armed reminder only says the summary is ready.
     return [{ key, title: dict.weeklyTitle, body: dict.weeklyNudgeBody, at: fireAt }];
   }
-  const end = now.getTime();
-  const spent = spentBetween(input, end - 7 * DAY_MS, end);
+  const { currentTotal: spent, previousToDate: before } = weekSpendSeries(input.transactions, now);
   if (spent <= 0) {
     return [];
   }
-  const before = spentBetween(input, end - 14 * DAY_MS, end - 7 * DAY_MS);
   const pct = before > 0 ? Math.round(((spent - before) / before) * 100) : 0;
   const change =
     Math.abs(pct) < 5
@@ -169,10 +162,16 @@ export function buildSmartAlerts(
     ...(prefs.transactions ? [...anomaliesNow(input, now), ...weekly(input, now)] : []),
     ...(prefs.goals ? [...dueReminders(input, now), ...billReminders(input, now)] : []),
   ];
-  return all.filter(a =>
+  const filtered = all.filter(a =>
     a.at == null
       ? // A Friday nudge that was armed already went out; do not repeat it with numbers.
         !sent.has(a.key) && !sent.has(armedKey(a.key))
       : a.at > now.getTime() && !sent.has(a.key),
   );
+  // Apply privacy once at the output boundary, covering every present and future alert type.
+  if (input.settings.hideBalances || input.settings.appLockEnabled) {
+    const dict = t().smartAlerts;
+    return filtered.map(a => ({ ...a, title: dict.privateTitle, body: dict.privateBody }));
+  }
+  return filtered;
 }

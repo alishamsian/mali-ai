@@ -15,9 +15,7 @@ import {
 import { detectBank } from '../detectors/bankDetector';
 import { mellatParser } from '../banks/mellat/parser';
 import { melliParser } from '../banks/melli/parser';
-import { createUnimplementedParser } from '../banks/unimplemented';
 import { parseGenericBankSms } from '../banks/generic/parser';
-import { BANK_REGISTRY } from '../registry/banks';
 import { preprocessSms, type RawSmsInput } from '../normalizer/preprocess';
 import type { BankSmsParser, ParsedTransaction, ParserTelemetry } from '../types';
 import { toUnknownRecord } from '../validators/unknown';
@@ -28,14 +26,14 @@ export function getSmsParserVersion(): string {
   return PARSER_VERSION;
 }
 
-const IMPLEMENTED_PARSERS: Record<string, BankSmsParser> = {
-  mellat: mellatParser,
-  melli: melliParser,
-};
+const IMPLEMENTED_PARSERS = new Map<string, BankSmsParser>([
+  ['mellat', mellatParser],
+  ['melli', melliParser],
+]);
 
-const bankParsers: BankSmsParser[] = BANK_REGISTRY.map(
-  bank => IMPLEMENTED_PARSERS[bank.id] ?? createUnimplementedParser(bank.id),
-);
+export function hasDedicatedSmsParser(bankId: string): boolean {
+  return IMPLEMENTED_PARSERS.get(bankId)?.status === 'ok';
+}
 
 /** «پیگیری: 123456», «شماره مرجع 9876543210», «رهگیری:…»: digits only, 6–20 long. */
 export function extractReceiptCode(body: string): string | undefined {
@@ -80,19 +78,13 @@ export function runSmsPipeline(input: {
   raw: RawSmsInput;
   existing: Transaction[];
   sourceSmsId?: string;
-  /** When sender is a known bank alias, force this bankId if detector is weak. */
+  /** User-verified sender mapping has priority over mentions of other banks in the SMS. */
   forcedBankId?: string;
 }): PipelineResult {
   const normalized = preprocessSms(input.raw);
-  let detection = detectBank(normalized);
-  if (input.forcedBankId && (!detection.matched || !detection.bankId || detection.conflict)) {
-    detection = {
-      matched: true,
-      confidence: 0.85,
-      bankId: input.forcedBankId,
-      conflict: false,
-    };
-  }
+  const detection = input.forcedBankId
+    ? { matched: true, confidence: 1, bankId: input.forcedBankId, conflict: false }
+    : detectBank(normalized);
   if (detection.conflict) {
     const unknown = toUnknownRecord({
       userId: input.userId,
@@ -140,13 +132,12 @@ export function runSmsPipeline(input: {
     };
   }
 
-  const specific = bankParsers.find(p => p.bankId === detection.bankId);
+  const specific = IMPLEMENTED_PARSERS.get(detection.bankId);
   let parsed: ParsedTransaction | null = null;
-  if (specific && specific.status === 'ok' && specific.canParse(normalized).matched) {
+  if (specific?.status === 'ok' && specific.canParse(normalized).matched) {
     parsed = specific.parse(normalized);
-  } else {
-    parsed = parseGenericBankSms(normalized, detection.bankId);
   }
+  parsed ??= parseGenericBankSms(normalized, detection.bankId);
 
   const telemetry: ParserTelemetry = {
     bankId: detection.bankId,

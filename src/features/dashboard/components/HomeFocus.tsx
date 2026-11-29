@@ -14,7 +14,7 @@ import { budgetAlerts } from '../../../engine/budget/alerts';
 import { findBalanceGaps } from '../../../engine/reconcile/balanceGaps';
 import { DuesSummaryCard, useHomeDues } from '../../obligations/components/DuesSummaryCard';
 import { formatTomanFromRial } from '../../../utils/currency/money';
-import { jalaliDayKey, toJalaliLabel } from '../../../utils/dates/jalali';
+import { toJalaliLabel } from '../../../utils/dates/jalali';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import { interpolate, t } from '../../../i18n';
 
@@ -57,9 +57,8 @@ export function HomeFocus({ hidden }: { hidden: boolean }) {
         go: () => nav.navigate('ReviewInbox'),
       };
     }
-    const dismissed = new Set(snapshot.alertLog ?? []);
     const gap = findBalanceGaps(snapshot.transactions).find(
-      g => !dismissed.has(`gap:${g.accountId}:${g.toDate}`),
+      g => snapshot.accounts.some(account => account.id === g.accountId),
     );
     if (gap) {
       return {
@@ -71,14 +70,7 @@ export function HomeFocus({ hidden }: { hidden: boolean }) {
           from: toJalaliLabel(gap.fromDate),
           to: toJalaliLabel(gap.toDate),
         }),
-        go: () => {
-          useFinanceStore.getState().recordAlerts([`gap:${gap.accountId}:${gap.toDate}`]);
-          nav.navigate('AddTransaction', {
-            mode: gap.gapRial < 0 ? 'expense' : 'income',
-            amountToman: Math.round(Math.abs(gap.gapRial) / 10),
-            dayKey: jalaliDayKey(gap.toDate),
-          });
-        },
+        go: () => nav.navigate('DataHealth'),
       };
     }
     const alert = budgetAlerts(snapshot)[0];

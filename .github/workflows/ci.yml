@@ -61,4 +61,4 @@ jobs:
 
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew :app:assembleDebug --no-daemon --max-workers=2
+        run: ./gradlew :app:assembleDirectDebug :app:lintDirectDebug :app:lintBazaarDebug :app:lintMyketDebug --no-daemon --max-workers=2

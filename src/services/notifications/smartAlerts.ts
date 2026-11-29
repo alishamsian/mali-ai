@@ -4,6 +4,8 @@ import { withSettingsDefaults } from '../../features/settings/lib/settingsDefaul
 import { useFinanceStore } from '../../store/finance/store';
 
 type LocalNotifier = {
+  setPrivacy?: (enabled: boolean) => void;
+  cancelAll?: () => void;
   show: (key: string, title: string, body: string) => void;
   replaceScheduled: (items: { id: string; title: string; body: string; at: number }[]) => Promise<number>;
 };
@@ -40,11 +42,13 @@ export async function runSmartAlerts(now = new Date()): Promise<void> {
   const store = useFinanceStore.getState();
   const snapshot = store.snapshot;
   const settings = withSettingsDefaults(snapshot.settings);
+  notifier.setPrivacy?.(settings.hideBalances || settings.appLockEnabled);
   // No permission prompt over the onboarding screens; the first run after it asks.
   if (!settings.onboardingCompleted) {
     return;
   }
   if (!settings.notificationsEnabled) {
+    notifier.cancelAll?.();
     await notifier.replaceScheduled([]);
     return;
   }
@@ -79,6 +83,7 @@ export function watchSmartAlerts(): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const watched = (s: ReturnType<typeof useFinanceStore.getState>['snapshot']) => [
     s.transactions,
+    s.budgets,
     s.budgetCategories,
     s.recurring,
     s.installmentPlans,
@@ -87,6 +92,12 @@ export function watchSmartAlerts(): () => void {
     s.settings,
   ];
   const unsubscribe = useFinanceStore.subscribe((state, prev) => {
+    const settings = state.snapshot.settings;
+    const oldSettings = prev.snapshot.settings;
+    if (settings.hideBalances !== oldSettings.hideBalances || settings.appLockEnabled !== oldSettings.appLockEnabled) {
+      // Clear already delivered sensitive alerts immediately, without waiting for the debounce.
+      notifier?.setPrivacy?.(settings.hideBalances || settings.appLockEnabled);
+    }
     const a = watched(state.snapshot);
     const b = watched(prev.snapshot);
     if (a.some((ref, i) => ref !== b[i])) {

@@ -25,6 +25,7 @@ export async function collectBankSenderSms(input: {
     limit: number;
   }) => Promise<NormalizedInboxSms[]>;
   onProgress?: (p: BankSenderScanProgress) => void;
+  shouldPause?: () => boolean;
 }): Promise<{
   rows: NormalizedInboxSms[];
   perSenderCounts: Record<string, number>;
@@ -42,7 +43,7 @@ export async function collectBankSenderSms(input: {
   for (const sender of senders) {
     let offset = 0;
     let senderCount = 0;
-    while (true) {
+    while (!input.shouldPause?.()) {
       const page = await read({
         sender,
         minDateMs: input.minDateMs,

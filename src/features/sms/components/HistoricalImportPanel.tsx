@@ -90,7 +90,10 @@ export function HistoricalImportPanel() {
         lastSuccessfulSmsSyncAt: syncEndIso,
         lastSuccessfulSmsSyncSmsDate: result.lastImportedTimestamp,
         lastSuccessfulSmsSyncSmsId: result.lastImportedSmsId,
+        lastSmsScanFailure: undefined,
       });
+    } else if (result.phase === 'error') {
+      update({ lastSmsScanFailure: 'error' });
     }
   };
 

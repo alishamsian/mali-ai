@@ -1,8 +1,8 @@
 import type { FinanceSnapshot } from '../../database/schema/snapshot';
 import type { CategoryId, Transaction } from '../../types/finance';
 import { detectRecurring as detectRecurringTransactions } from '../recurring/detect';
-import { isExpenseLike, isIncomeLike } from './analytics';
-import { financialMonthStart, financialMonthTransactions, type MonthWindowInput } from './monthPeriod';
+import { categoryTotals, expenseDeltaRial, isExpenseLike, monthlyTotals, netExpenseRial } from './analytics';
+import { currentMonthWindow, localDaysBetween, transactionsInPeriod, transactionsThrough, type MonthWindowInput } from './monthPeriod';
 
 /** Snapshot fields buildProIntel reads. */
 export type ProIntelInput = MonthWindowInput & Pick<FinanceSnapshot, 'profile'>;
@@ -198,65 +198,27 @@ function lastNDaySeries(transactions: Transaction[], days: number, now: Date): n
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   start.setDate(start.getDate() - (days - 1));
   const series = Array.from({ length: days }, () => 0);
-  for (const tx of transactions.filter(isExpenseLike)) {
+  for (const tx of transactions) {
     const d = new Date(tx.transactionDate);
-    const key = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-    const idx = Math.round((key.getTime() - start.getTime()) / 86400000);
+    const idx = localDaysBetween(start, d);
     if (idx >= 0 && idx < days) {
-      series[idx] += tx.amountRial;
+      series[idx] += expenseDeltaRial(tx);
     }
   }
-  return series;
+  return series.map(rial => Math.max(0, rial));
 }
 
 function weekdaySpend(transactions: Transaction[], now: Date): number[] {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 27);
   const out = [0, 0, 0, 0, 0, 0, 0];
-  for (const tx of transactions.filter(isExpenseLike)) {
+  for (const tx of transactions) {
     const d = new Date(tx.transactionDate);
     if (d < start) {
       continue;
     }
-    out[iranWeekday(d)] += tx.amountRial;
+    out[iranWeekday(d)] += expenseDeltaRial(tx);
   }
-  return out;
-}
-
-function resolveMonthWindow(
-  transactions: Transaction[],
-  snapshot: MonthWindowInput | undefined,
-  now: Date,
-) {
-  if (snapshot) {
-    const start = financialMonthStart(snapshot, now, 0);
-    const nextStart = financialMonthStart(snapshot, now, 1);
-    const prevStart = financialMonthStart(snapshot, now, -1);
-    const daysInMonth = Math.max(
-      1,
-      Math.round((nextStart.getTime() - start.getTime()) / 86400000),
-    );
-    const dayOfMonth = Math.max(
-      1,
-      Math.min(daysInMonth, Math.floor((now.getTime() - start.getTime()) / 86400000) + 1),
-    );
-    const prevDays = Math.max(1, Math.round((start.getTime() - prevStart.getTime()) / 86400000));
-    return {
-      monthTx: financialMonthTransactions(snapshot, 0, now),
-      prevTx: financialMonthTransactions(snapshot, -1, now),
-      dayOfMonth,
-      daysInMonth,
-      prevDays,
-    };
-  }
-  const { start, end } = monthBounds(now);
-  const prevStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  return {
-    monthTx: transactions.filter(t => inRange(t.transactionDate, start, end)),
-    prevTx: transactions.filter(t => inRange(t.transactionDate, prevStart, start)),
-    dayOfMonth: now.getDate(),
-    daysInMonth: new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(),
-    prevDays: new Date(now.getFullYear(), now.getMonth(), 0).getDate(),
-  };
+  return out.map(rial => Math.max(0, rial));
 }
 
 export function buildProIntel(
@@ -265,33 +227,30 @@ export function buildProIntel(
   now = new Date(),
   snapshot?: ProIntelInput,
 ): ProIntel {
-  const { monthTx, prevTx, dayOfMonth, daysInMonth, prevDays } = resolveMonthWindow(
-    transactions,
-    snapshot,
-    now,
-  );
-  const expense = monthTx.filter(isExpenseLike).reduce((s, t) => s + t.amountRial, 0);
-  const income = monthTx.filter(isIncomeLike).reduce((s, t) => s + t.amountRial, 0);
+  const window = currentMonthWindow(snapshot?.settings ?? { calendar: 'gregorian' }, now);
+  const dayOfMonth = window.day;
+  const daysInMonth = window.daysInMonth;
+  const monthTx = transactionsInPeriod(transactions, window.start, window.end, now);
+  const prevTx = transactionsInPeriod(transactions, window.previousStart, window.start);
+  const actual = transactionsThrough(transactions, now);
+  const { expenseRial: expense, incomeRial: income, savingsRate } = monthlyTotals(monthTx);
   const burnPerDayRial = expense / Math.max(1, dayOfMonth);
   const forecastMonthExpenseRial = Math.round(burnPerDayRial * daysInMonth);
   const runwayDays = burnPerDayRial > 0 ? Math.floor(totalBalanceRial / burnPerDayRial) : null;
-  const savingsRate = income === 0 ? 0 : (income - expense) / income;
-  const prevExpense = prevTx.filter(isExpenseLike).reduce((s, t) => s + t.amountRial, 0);
-  const prevDaily = prevExpense / Math.max(1, prevDays);
+  const prevExpense = netExpenseRial(prevTx);
+  const prevDaily = prevExpense / localDaysBetween(window.previousStart, window.start);
   const expectedMtd = prevDaily > 0 ? prevDaily * dayOfMonth : expense;
   const paceRatio = expectedMtd > 0 ? expense / expectedMtd : 1;
-  const byCat = new Map<CategoryId, number>();
-  for (const tx of monthTx.filter(isExpenseLike)) {
-    byCat.set(tx.categoryId, (byCat.get(tx.categoryId) ?? 0) + tx.amountRial);
-  }
-  const top = [...byCat.entries()].sort((a, b) => b[1] - a[1])[0];
-  const topCategoryShare = expense > 0 && top ? top[1] / expense : 0;
-  const burnSeries = lastNDaySeries(transactions, 14, now);
+  const byCat = Object.entries(categoryTotals(monthTx)) as [CategoryId, number][];
+  const categorySum = byCat.reduce((sum, [, amount]) => sum + amount, 0);
+  const top = byCat.sort((a, b) => b[1] - a[1])[0];
+  const topCategoryShare = categorySum > 0 ? top[1] / categorySum : 0;
+  const burnSeries = lastNDaySeries(actual, 14, now);
   const mean = burnSeries.reduce((s, n) => s + n, 0) / Math.max(1, burnSeries.length);
   const variance = burnSeries.reduce((s, n) => s + (n - mean) ** 2, 0) / Math.max(1, burnSeries.length);
   const volatility = mean > 0 ? Math.sqrt(variance) / mean : 0;
-  const recurring = detectRecurring(transactions, snapshot?.profile.id ?? 'local');
-  const anomalies = detectAnomalies(transactions);
+  const recurring = detectRecurring(actual, snapshot?.profile.id ?? 'local');
+  const anomalies = detectAnomalies(actual);
   const healthScore = computeHealthScore({
     savingsRate,
     runwayDays,
@@ -315,8 +274,8 @@ export function buildProIntel(
     healthScore,
     grade: vaultGrade(healthScore),
     burnSeries,
-    weekdaySpend: weekdaySpend(transactions, now),
-    topCategoryId: top ? top[0] : null,
+    weekdaySpend: weekdaySpend(actual, now),
+    topCategoryId: categorySum > 0 ? top[0] : null,
     topCategoryShare: Number(topCategoryShare.toFixed(2)),
     volatility: Number(volatility.toFixed(2)),
   };
@@ -335,21 +294,4 @@ export function dailySpendMap(transactions: Transaction[], year: number, monthIn
   return map;
 }
 
-export function transactionsToCsv(transactions: Transaction[]): string {
-  const header = 'date,type,direction,amount_rial,merchant,category,source,confidence';
-  const rows = [...transactions]
-    .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate))
-    .map(tx =>
-      [
-        tx.transactionDate,
-        tx.type,
-        tx.direction,
-        String(tx.amountRial),
-        `"${(tx.merchant ?? '').replace(/"/g, '')}"`,
-        tx.categoryId,
-        tx.source,
-        String(tx.confidence),
-      ].join(','),
-    );
-  return [header, ...rows].join('\n');
-}
+export { transactionsToCsv } from './transactionCsv';

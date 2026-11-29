@@ -79,6 +79,8 @@ yarn-error.log
 .env
 .env.local
 preview/*.apk
+preview/*.aab
+preview/build-info.json
 
 # Built release APKs
 /release/
