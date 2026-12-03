@@ -44,8 +44,8 @@ export function CalendarScreen({
   const contextNavigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const navigation = navigationProp ?? contextNavigation;
   const { colors, mode } = useAppTheme();
-  // Glass daylight heat is the highlight amber; mint belongs to the dark theme.
-  const heatRgb = mode === 'light' ? '246,194,91' : '59,232,197';
+  // Heat follows the app-wide expense colour: deeper red means more spent that day.
+  const heatRgb = mode === 'light' ? '156,74,80' : '232,163,167';
   const snapshot = useFinanceStore(s => s.snapshot);
   const hidden = snapshot.settings.hideBalances;
   const dict = t();
@@ -91,8 +91,8 @@ export function CalendarScreen({
     },
     monthTitle: { flex: 1, textAlign: 'center' as const },
     legend: { flexDirection: 'row-reverse' as const, alignItems: 'center' as const, gap: 8, justifyContent: 'center' as const },
-    swatchOut: { width: 12, height: 12, borderRadius: 4, backgroundColor: th.mode === 'light' ? 'rgba(246,194,91,0.7)' : 'rgba(59,232,197,0.55)' },
-    swatchIn: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.filament },
+    swatchOut: { width: 12, height: 12, borderRadius: 4, backgroundColor: th.mode === 'light' ? 'rgba(156,74,80,0.7)' : 'rgba(232,163,167,0.7)' },
+    swatchIn: { width: 8, height: 8, borderRadius: 4, backgroundColor: th.mode === 'light' ? '#0F7A55' : '#5FD3A5' },
     week: { flexDirection: 'row-reverse' as const, marginBottom: 8 },
     grid: { flexDirection: 'row-reverse' as const, flexWrap: 'wrap' as const },
     cellLabel: { width: '14.28%' as const, textAlign: 'center' as const },
@@ -106,12 +106,12 @@ export function CalendarScreen({
       borderColor: c.border,
     },
     today: { borderColor: c.primary, borderWidth: 1.5 },
-    selected: { borderColor: c.filament, borderWidth: 1.5 },
+    selected: { borderColor: c.text, borderWidth: 2 },
     inDot: {
       width: 6,
       height: 6,
       borderRadius: 3,
-      backgroundColor: c.filament,
+      backgroundColor: mode === 'dark' ? '#5FD3A5' : '#0F7A55',
       marginTop: 8,
     },
     dayStats: { flexDirection: 'row-reverse' as const, justifyContent: 'space-between' as const, marginTop: 10 },
@@ -185,7 +185,7 @@ export function CalendarScreen({
         <View style={styles.grid}>
           {cells.map((day, i) => {
             const data = day ? flow.days[day - 1] : undefined;
-            const heat = data && data.expenseRial ? 0.1 + (data.expenseRial / maxOut) * 0.55 : 0;
+            const heat = data && data.expenseRial ? 0.08 + (data.expenseRial / maxOut) * 0.72 : 0;
             const isToday = monthOffset === 0 && day === flow.day;
             const isSel = day === selected;
             return (
@@ -201,7 +201,9 @@ export function CalendarScreen({
                 ]}>
                 {day ? (
                   <>
-                    <AppText variant="caption">{toPersianDigits(day)}</AppText>
+                    <AppText variant="caption" style={heat > 0.5 ? { color: mode === 'light' ? '#FFFFFF' : '#1A1214' } : undefined}>
+                      {toPersianDigits(day)}
+                    </AppText>
                     {data && data.incomeRial > 0 ? <View style={styles.inDot} /> : null}
                   </>
                 ) : null}
