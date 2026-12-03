@@ -28,16 +28,19 @@ import { Skeleton } from '../../../components/ui/Skeleton';
 import { appAlert, appToast } from '../../../components/ui/AppAlert';
 import { CATEGORY_COLOR } from '../../../theme/accents';
 import { interpolate, t } from '../../../i18n';
-import { formatTomanLabel } from '../../../utils/currency/money';
-import { jalaliDayLabel, jalaliWeekdayShort } from '../../../utils/dates/jalali';
+import { formatCompactToman, formatTomanLabel } from '../../../utils/currency/money';
+import {
+  isoForJalaliDayKey,
+  jalaliDayLabel,
+  jalaliWeekdayShort,
+  toJalaliWeekdayDate,
+} from '../../../utils/dates/jalali';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import { useFinanceStore } from '../../../store/finance/store';
 import {
   buildDayRangeSummaries,
-  dayInsightLine,
   dayShareText,
   dailySpendAllowance,
-  expenseSeries,
   filterDayTransactions,
   monthToDateNet,
   reviewCountForDay,
@@ -45,7 +48,6 @@ import {
   sortDayTransactions,
   summarizeDay,
   transactionsForDay,
-  weekExpenseAverage,
   type DayFilter,
   type DaySort,
 } from '../../../engine/insights/dailyLedger';
@@ -53,6 +55,10 @@ import type { CategoryId, Transaction } from '../../../types/finance';
 import type { RootStackParamList } from '../../../app/navigation/types';
 import { DaySummaryCard } from '../components/DaySummaryCard';
 import { useLedgerDay } from '../hooks/useLedgerDay';
+import { DayCompareCard } from '../components/DayCompareCard';
+import { DayAccountsCard, type DayAccountRow } from '../components/DayAccountsCard';
+import { dayPattern } from '../../../engine/insights/dayPattern';
+import { lapisPalette } from '../../../theme/lapis';
 import { transactionsThrough } from '../../../engine/insights/monthPeriod';
 
 const FILTERS: DayFilter[] = ['all', 'income', 'expense', 'transfer', 'sms'];
@@ -119,14 +125,17 @@ export function DailyLedgerScreen() {
     chip: {
       flex: 1,
       minWidth: 0,
-      minHeight: 60,
+      minHeight: 70,
       borderRadius: 15,
       alignItems: 'center',
       justifyContent: 'center',
       gap: 2,
       backgroundColor: c.glass,
     },
-    chipOn: { backgroundColor: c.primary },
+    chipOn: { backgroundColor: c.text },
+    bars: { height: 20, flexDirection: 'row-reverse', alignItems: 'flex-end', gap: 2 },
+    bar: { width: 5, borderRadius: 3 },
+    period: { color: c.textMuted, fontSize: 11, textAlign: 'right', paddingTop: 10, paddingHorizontal: 8 },
     weekday: { fontSize: 10, lineHeight: 14, color: c.textMuted },
     dayNum: { fontSize: 15, color: c.text, fontFamily: th.typography.fontFamily.semibold },
     dot: { width: 4, height: 4, borderRadius: 2 },
@@ -237,53 +246,49 @@ export function DailyLedgerScreen() {
         .sort((a, b) => b.expenseRial - a.expenseRial),
     [filteredDay, dayKey],
   );
-  const trend = useMemo(
-    () => expenseSeries(actualTransactions, dayKey, 7),
-    [actualTransactions, dayKey],
-  );
-  const trendLabels = useMemo(
-    () => trend.map((_, i) => jalaliWeekdayShort(shiftDayKey(dayKey, i - 6))),
-    [trend, dayKey],
-  );
-  const insight = useMemo(
+  const p = lapisPalette(mode);
+  const pattern = useMemo(() => dayPattern(actualTransactions, dayKey), [actualTransactions, dayKey]);
+  const weekday = toJalaliWeekdayDate(isoForJalaliDayKey(dayKey)).split(' ')[0];
+  const dayEndMs = useMemo(() => {
+    const d = new Date(isoForJalaliDayKey(shiftDayKey(dayKey, 1)));
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  }, [dayKey]);
+  const accountRows = useMemo<DayAccountRow[]>(
     () =>
-      dayInsightLine(
-        summary,
-        summarizeDay(actualTransactions, shiftDayKey(dayKey, -1)),
-        isToday,
-        isToday ? weekExpenseAverage(actualTransactions, dayKey) : null,
-      ),
-    [summary, actualTransactions, dayKey, isToday],
-  );
-  let insightText: string | null = null;
-  if (!hidden && insight) {
-    switch (insight.code) {
-      case 'weekFlat':
-        insightText = dict.daily.vsWeekFlat;
-        break;
-      case 'weekMore':
-      case 'weekLess':
-        insightText = interpolate(
-          dict.daily[insight.code === 'weekMore' ? 'vsWeekMore' : 'vsWeekLess'],
+      summary.accounts.flatMap(slice => {
+        const account = snapshot.accounts.find(a => a.id === slice.accountId);
+        if (!account) {
+          return [];
+        }
+        const later = actualTransactions
+          .filter(tx => tx.accountId === account.id && Date.parse(tx.transactionDate) >= dayEndMs)
+          .reduce((sum, tx) => sum + (tx.direction === 'in' ? tx.amountRial : -tx.amountRial), 0);
+        const endRial = account.balanceRial - later;
+        return [
           {
-            amount: formatTomanLabel(insight.vars.amount as number, { displayCurrency: currency }),
+            id: account.id,
+            name: account.cardLast4 ? `${account.name} ••${account.cardLast4}` : account.name,
+            cash: account.kind === 'cash',
+            startRial: endRial - slice.incomeRial + slice.expenseRial,
+            endRial,
+            inRial: slice.incomeRial,
+            outRial: slice.expenseRial,
           },
-        );
-        break;
-      case 'yesterdayFlat':
-        insightText = dict.daily.vsYesterdayFlat;
-        break;
-      default:
-        insightText = `${interpolate(dict.daily.vsYesterday, { pct: insight.vars.pct })} · ${
-          insight.code === 'yesterdayUp' ? dict.daily.vsYesterdayUp : dict.daily.vsYesterdayDown
-        }`;
-    }
-  }
-
-  const openAdd = useCallback(
-    () => navigation.navigate('AddTransaction', { mode: 'expense', dayKey }),
-    [navigation, dayKey],
+        ];
+      }),
+    [summary.accounts, snapshot.accounts, actualTransactions, dayEndMs],
   );
+  const shortMoney = (rial: number) =>
+    hidden ? '••••' : formatTomanLabel(rial, { displayCurrency: currency });
+  const weekMax = Math.max(1, ...weekStrip.map(d => Math.max(d.expenseRial, d.incomeRial)));
+  const barH = (rial: number) => (rial > 0 ? Math.max(3, (rial / weekMax) * 20) : 0);
+  const periodOf = (iso: string) => {
+    const h = new Date(iso).getHours();
+    return h < 5 ? 0 : h < 12 ? 1 : h < 16 ? 2 : h < 20 ? 3 : 4;
+  };
+  const periods = dict.daily.v2.periods.split('،');
+
+  const openAdd = () => navigation.navigate('AddTransaction', { mode: 'expense', dayKey });
   const clearFilters = () => {
     setFilter('all');
     setCategoryFilter('all');
@@ -342,6 +347,10 @@ export function DailyLedgerScreen() {
         index === 0 && styles.rowFirst,
         index === rows.length - 1 && styles.rowLast,
       ]}>
+      {sort.startsWith('time') &&
+      (index === 0 || periodOf(rows[index - 1].transactionDate) !== periodOf(item.transactionDate)) ? (
+        <AppText style={styles.period}>{periods[periodOf(item.transactionDate)]}</AppText>
+      ) : null}
       <SwipeTxRow tx={item}>
         <TransactionRow
           tx={item}
@@ -455,12 +464,16 @@ export function DailyLedgerScreen() {
             <View style={styles.strip}>
               {weekStrip.map(day => {
                 const active = day.key === dayKey;
-                const textColor = active ? colors.onPrimary : colors.text;
+                const future = day.key > today;
+                const textColor = active ? colors.background : colors.text;
+                const outColor = active ? (mode === 'light' ? '#E8A3A7' : '#9C4A50') : p.expenseLine;
+                const inColor = active ? (mode === 'light' ? '#4ADE9C' : '#0F7A55') : p.positive;
                 return (
                   <PressScale
                     key={day.key}
                     testID={`daily-day-${day.key}`}
-                    style={[styles.chip, active && styles.chipOn]}
+                    disabled={future}
+                    style={[styles.chip, active && styles.chipOn, future && { opacity: 0.35 }]}
                     accessibilityRole="button"
                     accessibilityLabel={`${jalaliDayLabel(day.key)}${
                       day.key === today ? `، ${dict.daily.todayBadge}` : ''
@@ -473,12 +486,14 @@ export function DailyLedgerScreen() {
                     <AppText style={[styles.dayNum, { color: textColor }]}>
                       {toPersianDigits(Number(day.key.split('-')[2]))}
                     </AppText>
-                    <View
-                      style={[
-                        styles.dot,
-                        { backgroundColor: day.txCount ? textColor : 'transparent' },
-                      ]}
-                    />
+                    <View style={styles.bars}>
+                      {!hidden && day.incomeRial > 0 ? (
+                        <View style={[styles.bar, { height: barH(day.incomeRial), backgroundColor: inColor }]} />
+                      ) : null}
+                      {!hidden && day.expenseRial > 0 ? (
+                        <View style={[styles.bar, { height: barH(day.expenseRial), backgroundColor: outColor }]} />
+                      ) : null}
+                    </View>
                   </PressScale>
                 );
               })}
@@ -490,13 +505,21 @@ export function DailyLedgerScreen() {
               hidden={hidden}
               currency={currency}
               isToday={isToday}
-              trend={trend}
-              trendLabels={trendLabels}
-              insight={insightText}
+              dateLabel={`${isToday ? `${dict.daily.todayBadge} · ` : ''}${weekday} ${jalaliDayLabel(dayKey)}`}
             />
-            <View style={styles.pad}>
-              <PrimaryButton label={dict.daily.addTransaction} onPress={openAdd} />
-            </View>
+            {!hidden && (summary.expenseRial > 0 || pattern.sampleDays > 0) ? (
+              <DayCompareCard
+                pattern={pattern}
+                weekday={weekday}
+                nowHour={isToday ? now.getHours() : 23}
+                money={shortMoney}
+              />
+            ) : null}
+            <DayAccountsCard
+              rows={accountRows}
+              money={shortMoney}
+              compact={rial => (hidden ? '••••' : formatCompactToman(rial))}
+            />
             {reviewCount > 0 ? (
               <View style={styles.pad}>
                 <PressScale
@@ -533,9 +556,19 @@ export function DailyLedgerScreen() {
               </View>
             ) : null}
             <View style={styles.listHead}>
-              <AppText style={styles.sectionTitle}>
-                {interpolate(dict.daily.txCount, { count: rows.length })}
-              </AppText>
+              <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
+                <AppText style={styles.sectionTitle}>
+                  {interpolate(dict.daily.txCount, { count: rows.length })}
+                </AppText>
+                <PressScale
+                  onPress={openAdd}
+                  accessibilityRole="button"
+                  accessibilityLabel={dict.daily.addTransaction}
+                  hitSlop={8}
+                  style={{ backgroundColor: p.lapisSoft, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 3 }}>
+                  <AppText style={{ color: p.lapis, fontSize: 12 }}>{`+ ${dict.daily.addTransaction}`}</AppText>
+                </PressScale>
+              </View>
               <PressScale
                 style={styles.sort}
                 accessibilityRole="button"

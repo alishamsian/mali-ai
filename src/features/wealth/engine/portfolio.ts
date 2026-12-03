@@ -1,4 +1,5 @@
-import type { FinancialAccount } from '../../../types/finance';
+import type { FinancialAccount, Transaction } from '../../../types/finance';
+import { localDaysBetween, transactionsThrough } from '../../../engine/insights/monthPeriod';
 import type {
   AllocationFilter,
   AssetClass,
@@ -39,6 +40,10 @@ export type PortfolioSummary = {
   unrealizedPlPct: number | null;
   liquidRial: number;
   illiquidRial: number;
+  /** Money others owe you (open loans you gave), included in total assets. */
+  owedToMeRial?: number;
+  /** Your open debts, instalments and issued cheques, included in liabilities. */
+  owedRial?: number;
 };
 
 export function summarizePortfolio(accounts: FinancialAccount[]): PortfolioSummary {
@@ -166,6 +171,41 @@ const RANGE_DAYS: Record<Exclude<WealthRange, 'ALL'>, number> = {
   '6M': 180,
   '1Y': 365,
 };
+
+/**
+ * Daily account totals rebuilt backwards from money flows, for when no snapshots were saved yet,
+ * so the trend exists from day one (gold and currency price moves are not in it).
+ */
+export function rebuildNetWorthHistory(
+  transactions: Transaction[],
+  range: WealthRange,
+  assetsRial: number,
+  liabilitiesRial: number,
+  now = new Date(),
+): NetWorthSnapshot[] {
+  const actual = transactionsThrough(transactions, now);
+  const firstMs = actual.reduce((min, tx) => Math.min(min, Date.parse(tx.transactionDate)), now.getTime());
+  const days =
+    range === 'ALL'
+      ? Math.min(365, Math.max(1, Math.ceil((now.getTime() - firstMs) / 86_400_000)))
+      : RANGE_DAYS[range];
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
+  const flows = new Array<number>(days + 1).fill(0);
+  for (const tx of actual) {
+    const index = localDaysBetween(start, new Date(tx.transactionDate));
+    if (index >= 0 && index <= days) {
+      flows[index] += tx.direction === 'in' ? tx.amountRial : -tx.amountRial;
+    }
+  }
+  const out: NetWorthSnapshot[] = [];
+  let assets = assetsRial;
+  for (let i = days; i >= 0; i--) {
+    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, 12);
+    out.unshift({ date: date.toISOString(), assetsRial: assets, liabilitiesRial, netWorthRial: assets - liabilitiesRial });
+    assets -= flows[i];
+  }
+  return out;
+}
 
 export function filterNetWorthHistory(
   history: NetWorthSnapshot[],
@@ -365,5 +405,7 @@ export function summarizeWealth(
     totalAssetsRial,
     totalLiabilitiesRial,
     netWorthRial: totalAssetsRial - totalLiabilitiesRial,
+    owedToMeRial,
+    owedRial,
   };
 }

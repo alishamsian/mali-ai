@@ -1,0 +1,258 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { PanResponder, Pressable, Text, View, type LayoutChangeEvent } from 'react-native';
+import Animated, {
+  FadeInDown,
+  FadeInUp,
+  FadeOutUp,
+} from 'react-native-reanimated';
+import Svg, { Circle, Line, Path } from 'react-native-svg';
+import { hapticTap } from '../../../utils/haptics';
+import { RollingNumber } from '../../../components/ui/RollingNumber';
+
+const WAVE_H = 78;
+const WHITE = '#FFFFFF';
+
+export type BalanceView = {
+  key: string;
+  label: string;
+  rial: number;
+  sub: string;
+  /** Same line without amounts, for hidden mode. */
+  subHidden: string;
+};
+
+function wavePath(values: number[], width: number) {
+  const min = Math.min(...values);
+  const span = Math.max(1, Math.max(...values) - min);
+  const step = width / (values.length - 1);
+  // RTL: the oldest day sits at the right edge, today at the left.
+  const pts = values.map((v, i) => [width - i * step, 14 + (1 - (v - min) / span) * (WAVE_H - 24)]);
+  let d = `M${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < pts.length; i++) {
+    const cx = (pts[i - 1][0] + pts[i][0]) / 2;
+    d += ` C${cx} ${pts[i - 1][1]} ${cx} ${pts[i][1]} ${pts[i][0]} ${pts[i][1]}`;
+  }
+  return { d, pts };
+}
+
+/**
+ * The «لاجورد» balance card: an odometer figure over a 31-day wave. Swipe for spendable and
+ * net worth, drag along the wave to roll back to any day; the total always stays in sight.
+ */
+export function BalanceCard({
+  views,
+  offsets,
+  startMs,
+  hidden,
+  color,
+  unit,
+  totalCompact,
+  totalLabel,
+  todayLabel,
+  daysAgo,
+  sinceThen,
+  formatFull,
+  dateLabel,
+  live,
+  onOpen,
+  openLabel,
+}: {
+  views: BalanceView[];
+  offsets: number[];
+  startMs: number;
+  hidden: boolean;
+  color: string;
+  unit: string;
+  totalCompact: string;
+  totalLabel: string;
+  todayLabel: string;
+  daysAgo: (n: number) => string;
+  sinceThen: (signed: number) => string;
+  formatFull: (rial: number) => string;
+  dateLabel: (ms: number) => string;
+  live: { key: string; text: string } | null;
+  onOpen: () => void;
+  openLabel: string;
+}) {
+  const [index, setIndex] = useState(0);
+  const [scrub, setScrub] = useState<number | null>(null);
+  const [peek, setPeek] = useState(false);
+  const [width, setWidth] = useState(0);
+  const left = useRef(0);
+  const waveRef = useRef<View>(null);
+  const view = views[index];
+  const last = offsets.length - 1;
+  const series = useMemo(() => offsets.map(o => view.rial + o), [offsets, view.rial]);
+  const wave = useMemo(() => (width ? wavePath(series, width) : null), [series, width]);
+  const masked = hidden && !peek;
+
+  const go = (step: number) => {
+    hapticTap();
+    setIndex(i => (i + step + views.length) % views.length);
+  };
+  const swipe = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_e, g) =>
+          Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+        onPanResponderRelease: (_e, g) => {
+          if (Math.abs(g.dx) > 40) {
+            go(g.dx < 0 ? 1 : -1);
+          }
+        },
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [views.length],
+  );
+  const pick = (pageX: number) => {
+    const step = width / last;
+    return Math.max(0, Math.min(last, Math.round((width - (pageX - left.current)) / step)));
+  };
+  const scrubber = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_e, g) =>
+          !masked && Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy),
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (_e, g) => {
+          hapticTap();
+          setScrub(pick(g.moveX || g.x0));
+        },
+        onPanResponderMove: (_e, g) => setScrub(pick(g.moveX)),
+        onPanResponderRelease: () => setScrub(null),
+        onPanResponderTerminate: () => setScrub(null),
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [width, masked, last],
+  );
+  useEffect(() => {
+    if (!peek) {
+      return;
+    }
+    const timer = setTimeout(() => setPeek(false), 3000);
+    return () => clearTimeout(timer);
+  }, [peek]);
+
+  const onWaveLayout = (e: LayoutChangeEvent) => {
+    setWidth(e.nativeEvent.layout.width);
+    waveRef.current?.measureInWindow(x => {
+      left.current = x;
+    });
+  };
+  const shownRial = scrub == null ? view.rial : series[scrub];
+  const ago = scrub == null ? 0 : last - scrub;
+  const label =
+    scrub == null ? view.label : ago ? `${daysAgo(ago)} · ${dateLabel(startMs + scrub * 86_400_000)}` : todayLabel;
+  const sub = masked
+    ? view.subHidden
+    : scrub == null || !ago
+    ? view.sub
+    : sinceThen(view.rial - series[scrub]);
+  // The total stays in sight whenever the figure shows something else.
+  const showTotal = !masked && (index !== 0 || (scrub != null && ago > 0));
+  const point = wave && scrub != null ? wave.pts[scrub] : null;
+
+  return (
+    <View
+      style={{
+        marginHorizontal: 16,
+        marginBottom: 12,
+        borderRadius: 26,
+        backgroundColor: color,
+        overflow: 'hidden',
+        height: 206,
+      }}>
+      <Animated.View
+        entering={FadeInDown.duration(700)}
+        ref={waveRef}
+        onLayout={onWaveLayout}
+        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: WAVE_H }}
+        {...scrubber.panHandlers}>
+        {wave && !masked ? (
+          <Svg width={width} height={WAVE_H}>
+            <Path d={`${wave.d} L0 ${WAVE_H} L${width} ${WAVE_H}Z`} fill={WHITE} fillOpacity={0.1} />
+            <Path d={wave.d} stroke={WHITE} strokeOpacity={0.6} strokeWidth={2} fill="none" />
+            {point ? (
+              <>
+                <Line x1={point[0]} x2={point[0]} y1={0} y2={WAVE_H} stroke={WHITE} strokeOpacity={0.5} strokeDasharray="3 3" />
+                <Circle cx={point[0]} cy={point[1]} r={5.5} fill={color} stroke={WHITE} strokeWidth={2.5} />
+              </>
+            ) : (
+              <Circle cx={wave.pts[last][0] + 3} cy={wave.pts[last][1]} r={3.5} fill={WHITE} />
+            )}
+          </Svg>
+        ) : null}
+      </Animated.View>
+
+      <View {...swipe.panHandlers} style={{ height: 132 }}>
+        <Pressable
+          onPress={onOpen}
+          onLongPress={hidden ? () => setPeek(true) : undefined}
+          accessibilityRole="button"
+          accessibilityLabel={openLabel}
+          style={{ flex: 1, paddingHorizontal: 20, paddingTop: 16 }}>
+          <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', minHeight: 24 }}>
+            <Text allowFontScaling={false} style={{ color: '#FFFFFFCC', fontSize: 12.5, fontFamily: 'Vazirmatn-Regular' }}>
+              {label}
+            </Text>
+            {live ? (
+              <Animated.View
+                key={live.key}
+                entering={FadeInUp.springify().damping(14)}
+                exiting={FadeOutUp}
+                style={pillStyle(true)}>
+                <Text allowFontScaling={false} style={{ color: color, fontSize: 11, fontFamily: 'Vazirmatn-SemiBold' }}>
+                  {live.text}
+                </Text>
+              </Animated.View>
+            ) : showTotal ? (
+              <View style={pillStyle(false)}>
+                <Text allowFontScaling={false} style={{ color: WHITE, fontSize: 11, fontFamily: 'Vazirmatn-SemiBold' }}>
+                  {`${index === 0 ? todayLabel : totalLabel} · ${totalCompact}`}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-end', gap: 6 }}>
+            {masked ? (
+              <View
+                accessibilityLabel="••••"
+                style={{ width: 150, height: 22, borderRadius: 8, marginVertical: 14, backgroundColor: '#FFFFFF33' }}
+              />
+            ) : (
+              <RollingNumber text={formatFull(shownRial)} size={36} line={50} color={WHITE} />
+            )}
+            <Text allowFontScaling={false} style={{ color: '#FFFFFFCC', fontSize: 12.5, fontFamily: 'Vazirmatn-Regular', marginBottom: 12 }}>
+              {unit}
+            </Text>
+          </View>
+          <Text allowFontScaling={false} numberOfLines={1} style={{ color: '#FFFFFFE6', fontSize: 12, fontFamily: 'Vazirmatn-Regular', textAlign: 'right' }}>
+            {sub}
+          </Text>
+        </Pressable>
+      </View>
+
+      <View style={{ position: 'absolute', left: 16, bottom: 12, flexDirection: 'row', gap: 5 }}>
+        {views.map((v, i) => (
+          <Pressable
+            key={v.key}
+            hitSlop={8}
+            onPress={() => i !== index && go(i - index)}
+            accessibilityRole="button"
+            accessibilityLabel={v.label}
+            style={{ width: i === index ? 18 : 6, height: 6, borderRadius: 3, backgroundColor: i === index ? WHITE : '#FFFFFF59' }}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function pillStyle(solid: boolean) {
+  return {
+    backgroundColor: solid ? WHITE : '#FFFFFF2E',
+    borderRadius: 99,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  } as const;
+}

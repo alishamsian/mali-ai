@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -11,39 +11,32 @@ import { EmptyState } from '../../../components/feedback/EmptyState';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
 import { NightCanvas } from '../../../components/ui/NightCanvas';
 import { Skeleton } from '../../../components/ui/Skeleton';
-import { appAlert } from '../../../components/ui/AppAlert';
 import { t, interpolate } from '../../../i18n';
-import { toTimeLabel } from '../../../utils/dates/jalali';
+import { jalaliDayKey, jalaliDayLabel, toTimeLabel } from '../../../utils/dates/jalali';
 import { useFinanceStore } from '../../../store/finance/store';
 import type { RootStackParamList } from '../../../app/navigation/types';
-import type { AssetClass, WealthRange } from '../../../types/wealth';
+import type { WealthRange } from '../../../types/wealth';
 import {
   buildAllocation,
-  filterAndSortHoldings,
   filterNetWorthHistory,
-  netWorthChangePct,
+  rebuildNetWorthHistory,
   summarizeWealth,
-  type WealthSort,
 } from '../engine/portfolio';
 import { supportsLivePrice } from '../pricing/symbols';
 import { AllocationTargetCard } from '../components/AllocationTargetCard';
-import { NetWorthHero, RANGES } from '../components/NetWorthHero';
-import { AllocationPanel } from '../components/AllocationPanel';
-import { WealthHoldingCard } from '../components/WealthHoldingCard';
-import { ASSET_CLASS_ORDER, resolveAssetClass } from '../catalog/classes';
+import { RANGES } from '../components/NetWorthHero';
+import {
+  AllocationBar,
+  BankWallet,
+  CashRow,
+  DebtsCard,
+  InvestmentTiles,
+  VaultHero,
+} from '../components/VaultParts';
+import type { FinancialAccount } from '../../../types/finance';
+import { resolveAssetClass } from '../catalog/classes';
 import { InflationCard } from '../../obligations/components/InflationCard';
-
-/** Search only pays off once the list is longer than a screen. */
-const SEARCH_FROM = 6;
-
-const SORT_OPTIONS: WealthSort[] = ['value', 'profit', 'profit_pct', 'updated', 'name'];
-const SORT_LABEL = {
-  value: 'value',
-  profit: 'profit',
-  profit_pct: 'profitPct',
-  updated: 'updated',
-  name: 'name',
-} as const satisfies Record<WealthSort, string>;
+import { debtRemainingRial, planStatus } from '../../../engine/obligations/schedule';
 
 /** Prices move slowly enough that every 10 minutes while the Vault is open is plenty. */
 const PRICE_REFRESH_MS = 10 * 60_000;
@@ -199,9 +192,6 @@ export function AccountsScreen() {
   const hidden = snapshot.settings.hideBalances;
 
   const [range, setRange] = useState<WealthRange>('3M');
-  const [query, setQuery] = useState('');
-  const [classFilter, setClassFilter] = useState<AssetClass | 'all'>('all');
-  const [sort, setSort] = useState<WealthSort>('value');
 
   const summary = useMemo(() => summarizeWealth(snapshot), [snapshot]);
   const ranges = useMemo(
@@ -212,27 +202,77 @@ export function AccountsScreen() {
     [snapshot.netWorthHistory],
   );
   const activeRange: WealthRange = ranges.includes(range) ? range : 'ALL';
-  const history = useMemo(
-    () => filterNetWorthHistory(snapshot.netWorthHistory ?? [], activeRange),
-    [snapshot.netWorthHistory, activeRange],
+  const history = useMemo(() => {
+    const saved = filterNetWorthHistory(snapshot.netWorthHistory ?? [], activeRange);
+    if (new Set(saved.map(h => Math.round(h.netWorthRial))).size > 1) {
+      return saved;
+    }
+    const owedToMe = summary.owedToMeRial ?? 0;
+    return rebuildNetWorthHistory(
+      snapshot.transactions,
+      activeRange,
+      summary.totalAssetsRial - owedToMe,
+      summary.totalLiabilitiesRial - (summary.owedRial ?? 0),
+    );
+  }, [snapshot.netWorthHistory, snapshot.transactions, activeRange, summary]
   );
-  const changePct = useMemo(() => netWorthChangePct(history), [history]);
+  const heroItems = useMemo(() => {
+    const now = new Date();
+    const calendar = snapshot.settings.calendar ?? 'jalali';
+    const own = snapshot.accounts
+      .filter(a => a.balanceRial > 0)
+      .map(a => ({ label: a.name, rial: a.balanceRial }));
+    const owed: { label: string; rial: number }[] = [];
+    const debt = snapshot.accounts
+      .filter(a => (a.liabilityRial ?? 0) > 0)
+      .map(a => ({ label: a.name, rial: a.liabilityRial ?? 0 }));
+    for (const plan of snapshot.installmentPlans ?? []) {
+      debt.push({ label: plan.title, rial: planStatus(plan, now, calendar).remainingRial });
+    }
+    for (const d of snapshot.debts ?? []) {
+      (d.direction === 'borrowed' ? debt : owed).push({ label: d.person, rial: debtRemainingRial(d) });
+    }
+    for (const c of snapshot.cheques ?? []) {
+      if (c.status === 'pending') {
+        (c.direction === 'issued' ? debt : owed).push({ label: c.counterparty, rial: c.amountRial });
+      }
+    }
+    const top = (rows: { label: string; rial: number }[]) =>
+      rows.filter(r => r.rial > 0).sort((x, y) => y.rial - x.rial).slice(0, 3);
+    return { own: top(own), owed: top(owed), debt: top(debt) };
+  }, [snapshot.accounts, snapshot.installmentPlans, snapshot.debts, snapshot.cheques, snapshot.settings.calendar]);
   const slices = useMemo(() => buildAllocation(snapshot.accounts, 'all'), [snapshot.accounts]);
-  const presentClasses = useMemo(
-    () =>
-      ASSET_CLASS_ORDER.filter(cls => snapshot.accounts.some(a => resolveAssetClass(a) === cls)),
-    [snapshot.accounts],
-  );
-  const holdings = useMemo(
-    () =>
-      filterAndSortHoldings(snapshot.accounts, {
-        query,
-        assetClass: classFilter,
-        sort,
-      }),
-    [snapshot.accounts, query, classFilter, sort],
-  );
-
+  const groups = useMemo(() => {
+    const byValue = [...snapshot.accounts].sort((x, y) => y.balanceRial - x.balanceRial);
+    return {
+      banks: byValue.filter(a => resolveAssetClass(a) === 'bank'),
+      cash: byValue.filter(a => resolveAssetClass(a) === 'cash'),
+      investments: byValue.filter(a => !['bank', 'cash'].includes(resolveAssetClass(a))),
+    };
+  }, [snapshot.accounts]);
+  const lastSmsAt = useMemo(() => {
+    const out = new Map<string, string>();
+    for (const tx of snapshot.transactions) {
+      const key = tx.source === 'android_sms' ? tx.accountId : `any:${tx.accountId}`;
+      if ((out.get(key) ?? '') < tx.transactionDate) {
+        out.set(key, tx.transactionDate);
+      }
+    }
+    return out;
+  }, [snapshot.transactions]);
+  const smsLabel = (acc: FinancialAccount, cash = false) => {
+    const at = lastSmsAt.get(cash ? `any:${acc.id}` : acc.id);
+    if (!at) {
+      return cash ? '' : dict.vault.v2.noSms;
+    }
+    const day = jalaliDayKey(new Date(at));
+    return interpolate(cash ? dict.vault.v2.lastEntry : dict.vault.v2.lastSms, {
+      when:
+        day === jalaliDayKey(new Date())
+          ? interpolate(dict.vault.v2.today, { time: toTimeLabel(at) })
+          : jalaliDayLabel(day),
+    });
+  };
   const lastPriceAt = useMemo(
     () =>
       snapshot.accounts.reduce<string | undefined>(
@@ -246,25 +286,6 @@ export function AccountsScreen() {
     () => snapshot.accounts.some(a => supportsLivePrice(a)),
     [snapshot.accounts],
   );
-
-  const emptyState = useMemo(() => {
-    if (query.trim() && holdings.length === 0) {
-      return {
-        title: dict.wealth.searchEmpty,
-        subtitle: dict.wealth.searchEmptyHint,
-      };
-    }
-    if (classFilter !== 'all' && holdings.length === 0) {
-      return {
-        title: dict.wealth.emptyByClass[classFilter],
-        subtitle: dict.wealth.emptyHint,
-      };
-    }
-    return {
-      title: dict.wealth.empty,
-      subtitle: dict.wealth.emptyHint,
-    };
-  }, [classFilter, dict.wealth, holdings.length, query]);
 
   const autoPrice = snapshot.settings.autoPriceUpdates !== false;
 
@@ -370,99 +391,62 @@ export function AccountsScreen() {
           </View>
         ) : null}
 
-        <NetWorthHero
+        <VaultHero
           summary={summary}
           history={history}
           range={activeRange}
-          onRangeChange={setRange}
           ranges={ranges}
-          usdRateRial={snapshot.settings.usdRateRial}
-          changePct={changePct}
+          onRange={setRange}
+          items={heroItems}
+          onObligations={() => nav.navigate('Obligations')}
           hidden={hidden}
         />
 
-        <View style={styles.listHeader}>
-          <AppText style={styles.listTitle}>{dict.wealth.holdingsTitle}</AppText>
-          <AppText style={styles.listHint}>{dict.wealth.holdingsHint}</AppText>
-          {snapshot.accounts.length > SEARCH_FROM ? (
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              placeholder={dict.wealth.search}
-              placeholderTextColor={colors.textMuted}
-              textAlign="right"
-              style={styles.search}
-            />
-          ) : null}
-        </View>
-
-        <View style={styles.controls}>
-          <Pressable
-            accessibilityRole="button"
-            style={styles.sortRow}
-            onPress={() =>
-              appAlert(dict.wealth.filterTitle, undefined, [
-                { text: dict.wealth.filterAll, onPress: () => setClassFilter('all') },
-                ...presentClasses.map(cls => ({
-                  text: dict.wealth.classes[cls],
-                  onPress: () => setClassFilter(cls),
-                })),
-                { text: dict.common.cancel, style: 'cancel' as const },
-              ])
-            }>
-            <AppText style={styles.sortText}>
-              {`${dict.wealth.filterTitle}: ${
-                classFilter === 'all' ? dict.wealth.filterAll : dict.wealth.classes[classFilter]
-              }`}
-            </AppText>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            style={styles.sortRow}
-            onPress={() =>
-              appAlert(dict.wealth.sortTitle, undefined, [
-                ...SORT_OPTIONS.map(id => ({
-                  text: dict.wealth.sort[SORT_LABEL[id]],
-                  onPress: () => setSort(id),
-                })),
-                { text: dict.common.cancel, style: 'cancel' as const },
-              ])
-            }>
-            <AppText style={styles.sortText}>
-              {`${dict.wealth.sortTitle}: ${dict.wealth.sort[SORT_LABEL[sort]]}`}
-            </AppText>
-          </Pressable>
-        </View>
-
-        <View style={styles.list}>
-          {holdings.length === 0 ? (
+        {snapshot.accounts.length === 0 ? (
+          <View style={styles.list}>
             <EmptyState
-              title={emptyState.title}
-              subtitle={emptyState.subtitle}
+              title={dict.wealth.empty}
+              subtitle={dict.wealth.emptyHint}
               actionLabel={dict.wealth.addAsset}
               onAction={() => nav.navigate('AddWealthAsset')}
             />
-          ) : (
-            holdings.map((acc, index) => (
-              <WealthHoldingCard
+          </View>
+        ) : (
+          <>
+            <BankWallet
+              accounts={groups.banks}
+              sms={smsLabel}
+              hidden={hidden}
+              onOpen={id => nav.navigate('AssetDetail', { id })}
+            />
+            {groups.cash.map(acc => (
+              <CashRow
                 key={acc.id}
                 account={acc}
+                sub={smsLabel(acc, true)}
                 hidden={hidden}
-                index={index}
                 onPress={() => nav.navigate('AssetDetail', { id: acc.id })}
               />
-            ))
-          )}
-        </View>
-        {slices.length > 1 ? (
-          <AllocationPanel
-            slices={slices}
-            footer={<AllocationTargetCard embedded />}
-            hidden={hidden}
-          />
-        ) : (
-          <AllocationTargetCard />
+            ))}
+            <InvestmentTiles
+              accounts={groups.investments}
+              hidden={hidden}
+              onOpen={id => nav.navigate('AssetDetail', { id })}
+              onAdd={() => nav.navigate('AddWealthAsset')}
+            />
+          </>
         )}
+
+        {slices.length > 1 ? <AllocationBar slices={slices} hidden={hidden} /> : null}
+        <View style={{ marginTop: 12 }}>
+          <AllocationTargetCard />
+        </View>
+        <DebtsCard
+          owedRial={summary.owedRial ?? 0}
+          owedToMeRial={summary.owedToMeRial ?? 0}
+          hidden={hidden}
+          onPress={() => nav.navigate('Obligations')}
+        />
 
         <InflationCard hidden={hidden} />
       </ScrollView>

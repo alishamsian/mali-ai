@@ -1,6 +1,6 @@
 import { AppAlertHost } from '../components/ui/AppAlert';
 import React, { useEffect } from 'react';
-import { I18nManager, Pressable, StyleSheet, Text, View } from 'react-native';
+import { DevSettings, I18nManager, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -125,6 +125,20 @@ const errorStyles = StyleSheet.create({
   },
   buttonLabel: { color: '#fff', fontSize: 16, fontFamily: typography.fontFamily.semibold },
 });
+
+if (__DEV__) {
+  // Dev menu → a full sample data set for checking every card; undo it from backup settings.
+  DevSettings.addMenuItem('Polt: showcase data', () => {
+    const { buildShowcase } = require('../database/seed/devShowcase');
+    const { buildSanitizedBackup } = require('../services/security/backup');
+    const store = useFinanceStore.getState();
+    store.restorePreparedBackup(buildSanitizedBackup(buildShowcase(store.snapshot)));
+  });
+  DevSettings.addMenuItem('Polt: light/dark', () => {
+    const store = useFinanceStore.getState();
+    store.updateSettings({ theme: store.snapshot.settings.theme === 'dark' ? 'light' : 'dark' });
+  });
+}
 
 export default function App() {
   const hydrate = useFinanceStore(s => s.hydrate);

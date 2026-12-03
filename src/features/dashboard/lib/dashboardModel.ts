@@ -112,7 +112,58 @@ export function buildDashboardModel(snapshot: DashboardInput, now = new Date()) 
     .sort((a, b) => b[1] - a[1])
     .slice(0, 4)
     .map(([id, rial]) => ({ id, share: rial / Math.max(1, categorySum) }));
+  // Same stretch of last month (day 1 → this time of day N) for fair income/expense deltas.
+  const prevMonth = monthlyTotals(
+    transactionsInPeriod(snapshot.transactions, window.previousStart, new Date(sameTimeLastMonth)),
+  );
+  const pct = (a: number, b: number) => (b > 0 ? ((a - b) / b) * 100 : null);
+  const accountsTotalRial = snapshot.accounts.reduce((sum, a) => sum + Math.max(0, a.balanceRial || 0), 0);
+  // Days under the even daily share of the budget: a streak up to yesterday and the month best.
+  const dailyLimit = limit != null && limit > 0 ? limit / window.daysInMonth : null;
+  let streak = 0;
+  let best = 0;
+  if (dailyLimit != null) {
+    let run = 0;
+    for (let i = 0; i < daily.length - 1; i++) {
+      run = daily[i] <= dailyLimit ? run + 1 : 0;
+      best = Math.max(best, run);
+    }
+    streak = run;
+  }
+  const weekStatus = days.map((day, i) =>
+    i === 6 ? 'today' : dailyLimit == null ? 'none' : day.rial <= dailyLimit ? 'under' : 'over',
+  );
+  // End-of-day offsets from today's balance for the last 31 days, rebuilt from money flows
+  // so the balance wave exists from day one (market moves of gold/currency are not included).
+  const seriesStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
+  const flows = new Array<number>(31).fill(0);
+  for (const tx of actualTransactions) {
+    const index = localDaysBetween(seriesStart, new Date(tx.transactionDate));
+    if (index >= 0 && index <= 30) {
+      flows[index] += tx.direction === 'in' ? tx.amountRial : -tx.amountRial;
+    }
+  }
+  const balanceOffsets = new Array<number>(31).fill(0);
+  for (let i = 29; i >= 0; i--) {
+    balanceOffsets[i] = balanceOffsets[i + 1] - flows[i + 1];
+  }
+  const left = monthlySpendAllowance(monthTx, month, window, limit, now).leftRial;
   return {
+    accountsTotalRial,
+    balanceOffsets,
+    seriesStartMs: seriesStart.getTime(),
+    topAccounts: snapshot.accounts
+      .filter(a => (a.balanceRial || 0) > 0)
+      .sort((a, b) => b.balanceRial - a.balanceRial)
+      .slice(0, 5)
+      .map(a => ({ id: a.id, name: a.name, rial: a.balanceRial })),
+    changeRial: baseline ? wealth.totalAssetsRial - baseline.assetsRial : null,
+    incomePct: pct(month.incomeRial, prevMonth.incomeRial),
+    expensePct: pct(month.expenseRial, prevMonth.expenseRial),
+    streak,
+    bestStreak: best,
+    weekStatus,
+    todayShareRial: Math.max(0, left) + days[6].rial,
     totalAssetsRial: wealth.totalAssetsRial,
     netWorthRial: wealth.netWorthRial,
     monthDays: window.daysInMonth,
@@ -124,7 +175,7 @@ export function buildDashboardModel(snapshot: DashboardInput, now = new Date()) 
     daysLeft,
     remainingRial,
     perDayRial: remainingRial == null ? 0 : averageRemainingBudgetRial(remainingRial, daysLeft),
-    todayLeftRial: monthlySpendAllowance(monthTx, month, window, limit, now).leftRial,
+    todayLeftRial: left,
     cashRial,
     month,
     budgetRatio,

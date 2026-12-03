@@ -17,12 +17,12 @@ const SURFACE: Record<FlowKind, { dark: [string, string]; light: [string, string
     light: ['#E7F5EF', '#E7F5EF'],
   },
   expense: {
-    dark: ['rgba(242,164,156,0.2)', 'rgba(200,90,82,0.08)'],
-    light: ['#F1F2F7', '#F1F2F7'],
+    dark: ['#2A1C1F', '#2A1C1F'],
+    light: ['#F4ECEC', '#F4ECEC'],
   },
   neutral: {
-    dark: ['rgba(139,124,255,0.16)', 'rgba(139,124,255,0.06)'],
-    light: ['#EDEFFE', '#EDEFFE'],
+    dark: ['#1C2030', '#1C2030'],
+    light: ['#F1F2F7', '#F1F2F7'],
   },
 };
 
@@ -37,7 +37,7 @@ export function flowKindForTransaction(
 
 export function flowTint(
   kind: FlowKind,
-  colors: { income: string; expense: string; secondary: string },
+  colors: { income: string; expense: string; textMuted: string },
 ): string {
   if (kind === 'income') {
     return colors.income;
@@ -45,7 +45,8 @@ export function flowTint(
   if (kind === 'expense') {
     return colors.expense;
   }
-  return colors.secondary;
+  // Moves between your own accounts are neither income nor spending: quiet gray.
+  return colors.textMuted;
 }
 
 export function flowIconSurface(
@@ -60,11 +61,11 @@ export function flowIconSurface(
         : '#E7F5EF'
       : kind === 'expense'
       ? mode === 'dark'
-        ? 'rgba(242,164,156,0.38)'
-        : '#F1F2F7'
+        ? '#3A2529'
+        : '#F4ECEC'
       : mode === 'dark'
-      ? 'rgba(139,124,255,0.32)'
-      : '#EDEFFE';
+      ? '#232737'
+      : '#F1F2F7';
   return { backgroundColor: bg, borderColor: border };
 }
 
