@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { FinancialAccount, Transaction } from '../../types/finance';
 import { getSupabase } from '../supabase/client';
 import { accountLooksValid, transactionLooksValid } from '../security/backup';
+import { pullSections, type CloudSections } from './sections';
 
 const PAGE = 1000;
 
@@ -10,6 +11,8 @@ type Row = Record<string, unknown>;
 export type CloudRecords = {
   accounts: FinancialAccount[];
   transactions: Transaction[];
+  /** Section documents (budgets, goals, debts…, profile, settings); malformed ones dropped. */
+  sections: CloudSections;
   /** Rows dropped because they were malformed (missing id, non-numeric amount, bad date…). */
   skipped: number;
 };
@@ -102,9 +105,10 @@ export async function pullCloudRecords(): Promise<PullResult> {
     return { ok: false, error: 'signed-out' };
   }
   try {
-    const [accountRows, txRows] = await Promise.all([
+    const [accountRows, txRows, sections] = await Promise.all([
       fetchAll(client, 'financial_accounts', userId),
       fetchAll(client, 'transactions', userId),
+      pullSections(client, userId),
     ]);
     const localAccountId = new Map(
       accountRows.map(row => [String(row.id), str(row.local_id) ?? String(row.id)]),
@@ -120,6 +124,7 @@ export async function pullCloudRecords(): Promise<PullResult> {
       records: {
         accounts: validAccounts,
         transactions: validTransactions,
+        sections,
         skipped:
           accounts.length - validAccounts.length + transactions.length - validTransactions.length,
       },

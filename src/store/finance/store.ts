@@ -75,6 +75,8 @@ import {
 import type { SenderVerificationMethod } from '../../types/finance';
 import type { Cheque, ChequeStatus, InstallmentPlan, PersonalDebt } from '../../types/obligations';
 import { flushSyncQueue } from '../../services/sync/flush';
+import { mergeCloudSections, pushSections, type SectionHashes } from '../../services/sync/sections';
+import { getSupabase } from '../../services/supabase/client';
 import { findCrossSourceCandidates, findCrossSourceDuplicate } from '../../engine/duplicate/crossSource';
 import { canConfirmReviewInBatch, eligibleReviewAccounts } from '../../features/sms/review/reviewAccounts';
 import { getMarketBundle } from '../../features/wealth/pricing/marketClient';
@@ -497,8 +499,14 @@ interface FinanceState {
   restorePreparedBackup: (data: BackupPayload) => BackupCommitResult;
   undoBackupRestore: () => BackupCommitResult;
   refreshWealthPrices: () => Promise<number>;
-  /** After cloud sign-in: queue every account and transaction for upload. */
+  /** Queue every account and transaction for upload and resend every section document. */
   enqueueFullUpload: () => void;
+  /** Last cloud sync outcome for the settings screens (not persisted). */
+  cloudStatus: { lastError: string | null; signedIn: boolean | null };
+  /** After sign-in: restore onto a fresh device, then upload everything. */
+  completeCloudSignIn: () => Promise<void>;
+  /** After sign-out: the next account that signs in gets a full upload of its own. */
+  forgetCloudAccount: () => void;
   /** Adds cloud accounts and transactions missing on this device; never overwrites local rows. */
   restoreFromCloud: () => Promise<
     | { ok: true; addedTransactions: number; addedAccounts: number; skipped: number }
@@ -512,6 +520,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   storageError: null,
   smsSync: { status: 'idle', mode: null },
   backupRestorePointAvailable: false,
+  cloudStatus: { lastError: null, signedIn: null },
   hydrate: () => {
     if (get().hydrated) {
       return Promise.resolve();
@@ -1658,32 +1667,94 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     // Interval, foreground and the settings button can overlap; share one flush.
     if (!flushing) {
       flushing = (async () => {
+        const client = getSupabase();
+        if (!client) {
+          return;
+        }
+        const { data } = await client.auth.getSession();
+        const userId = data.session?.user.id;
+        if (!userId) {
+          set({ cloudStatus: { lastError: null, signedIn: false } });
+          return;
+        }
+        // First flush for this cloud account on this device (fresh sign-in, a sign-in link
+        // handled by an older build, another account): everything already here goes up once.
+        if (liveSnapshot(get).settings.cloudUserId !== userId) {
+          get().enqueueFullUpload();
+          const queued = liveSnapshot(get);
+          persistSet(set, {
+            ...queued,
+            settings: withSettingsDefaults({ ...queued.settings, cloudUserId: userId }),
+          });
+        }
         const sent = liveSnapshot(get).syncQueue;
-        if (sent.length === 0) {
-          return;
-        }
-        const { queue: flushed, ran } = await flushSyncQueue(sent, {
-          accounts: liveSnapshot(get).accounts,
-        });
+        const { queue: flushed, ran } =
+          sent.length > 0
+            ? await flushSyncQueue(sent, { accounts: liveSnapshot(get).accounts })
+            : { queue: sent, ran: true };
         if (!ran) {
-          // No client or no user: nothing changed, so skip the full-snapshot write.
+          // The stored session was rejected (expired or revoked): show it as signed out.
+          set({ cloudStatus: { lastError: null, signedIn: false } });
           return;
         }
-        // Re-read after the await: edits made during the upload must not be overwritten.
+        const pushed = await pushSections(
+          client,
+          userId,
+          liveSnapshot(get),
+          (liveSnapshot(get).settings.cloudSectionHashes ?? {}) as SectionHashes,
+        );
+        // Re-read after the awaits: edits made during the upload must not be overwritten.
         const live = liveSnapshot(get);
+        const queue = mergeFlushedQueue(live.syncQueue, sent, flushed);
+        const failed = queue.find(item => item.status === 'failed');
         persistSet(set, {
           ...live,
-          syncQueue: mergeFlushedQueue(live.syncQueue, sent, flushed),
+          syncQueue: queue,
           settings: withSettingsDefaults({
             ...live.settings,
-            lastCloudFlushAt: new Date().toISOString(),
+            cloudSectionHashes: pushed.hashes,
+            lastCloudFlushAt:
+              !failed && !pushed.error ? new Date().toISOString() : live.settings.lastCloudFlushAt,
           }),
         });
-      })().finally(() => {
-        flushing = null;
-      });
+        set({
+          cloudStatus: { lastError: pushed.error ?? failed?.lastError ?? null, signedIn: true },
+        });
+      })()
+        .catch(err => {
+          set({
+            cloudStatus: {
+              lastError: err instanceof Error ? err.message : 'sync-failed',
+              signedIn: get().cloudStatus.signedIn,
+            },
+          });
+        })
+        .finally(() => {
+          flushing = null;
+        });
     }
     return flushing;
+  },
+  completeCloudSignIn: async () => {
+    const live = clearGuestPreview(liveSnapshot(get));
+    if (live.accounts.length === 0 && live.transactions.length === 0) {
+      // A new phone or a reinstall: bring the cloud copy down before uploading anything.
+      await get().restoreFromCloud();
+    }
+    await get().flushCloud();
+  },
+  forgetCloudAccount: () => {
+    const snapshot = liveSnapshot(get);
+    persistSet(set, {
+      ...snapshot,
+      settings: withSettingsDefaults({
+        ...snapshot.settings,
+        cloudUserId: undefined,
+        cloudSectionHashes: undefined,
+        lastCloudFlushAt: undefined,
+      }),
+    });
+    set({ cloudStatus: { lastError: null, signedIn: false } });
   },
   importBackupJson: (raw, password) => {
     if (flushing || isSmsBatching() || get().smsSync.status === 'scanning') {
@@ -1819,7 +1890,12 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         queue = enqueueSync(queue, createQueueItem('transactions', tx.id, 'upsert', tx));
       }
     }
-    persistSet(set, { ...snapshot, syncQueue: queue });
+    persistSet(set, {
+      ...snapshot,
+      syncQueue: queue,
+      // Section documents are compared by hash; forgetting the hashes resends all of them.
+      settings: withSettingsDefaults({ ...snapshot.settings, cloudSectionHashes: undefined }),
+    });
   },
   restoreFromCloud: async () => {
     const pulled = await pullCloudRecords();
@@ -1827,7 +1903,11 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       return pulled;
     }
     // Merge onto the snapshot as it is after the network call.
-    const live = clearGuestPreview(liveSnapshot(get));
+    const current = clearGuestPreview(liveSnapshot(get));
+    const sections = pulled.records.sections ?? {};
+    const live = mergeCloudSections(current, sections, {
+      freshDevice: current.accounts.length === 0 && current.transactions.length === 0,
+    });
     const accountIds = new Set(live.accounts.map(a => a.id));
     const txIds = new Set(live.transactions.map(tx => tx.id));
     const smsIds = new Set(
@@ -1838,6 +1918,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       tx => !txIds.has(tx.id) && !(tx.sourceSmsId && smsIds.has(tx.sourceSmsId)),
     );
     if (newAccounts.length === 0 && newTxs.length === 0) {
+      if (Object.keys(sections).length > 0) {
+        persistSet(set, live);
+        applyUserTheme({ theme: live.settings.theme, accentId: live.settings.accentId });
+      }
       return { ok: true, addedTransactions: 0, addedAccounts: 0, skipped: pulled.records.skipped };
     }
     const transactions = [...newTxs, ...live.transactions].sort(
@@ -1874,6 +1958,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       smsTouched,
     );
     persistSet(set, appendNetWorthPoint({ ...linked, accounts }));
+    applyUserTheme({ theme: linked.settings.theme, accentId: linked.settings.accentId });
     return {
       ok: true,
       addedTransactions: newTxs.length,

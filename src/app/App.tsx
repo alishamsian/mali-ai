@@ -6,6 +6,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RootNavigator } from './navigation/RootNavigator';
+import { useCloudAuthLinks } from './navigation/useCloudAuthLinks';
 import { LockGate } from '../components/security/LockGate';
 import { ErrorBoundary } from '../components/errors/ErrorBoundary';
 import { AppMotionBridge } from '../components/motion/AppMotionBridge';
@@ -56,6 +57,7 @@ function ThemeRoot({ children }: { children: React.ReactNode }) {
 }
 
 function AppShell() {
+  useCloudAuthLinks();
   // Outer net only: each screen also has its own boundary (navigator screenLayout).
   return (
     <ErrorBoundary scope="app">

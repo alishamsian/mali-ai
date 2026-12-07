@@ -6,6 +6,19 @@ import { refreshPricesFromHoldings } from '../../features/wealth/pricing/provide
 import { useFinanceStore } from './store';
 
 jest.mock('../../services/sync/flush', () => ({ flushSyncQueue: jest.fn() }));
+jest.mock('../../services/sync/sections', () => ({
+  ...jest.requireActual('../../services/sync/sections'),
+  pushSections: jest.fn(async (_c: unknown, _u: string, _s: unknown, known: object) => ({ hashes: known })),
+}));
+const mockCloudSession: { current: { user: { id: string } } | null } = {
+  current: { user: { id: 'cloud-user' } },
+};
+jest.mock('../../services/supabase/client', () => ({
+  isSupabaseConfigured: () => true,
+  getSupabase: () => ({
+    auth: { getSession: async () => ({ data: { session: mockCloudSession.current } }) },
+  }),
+}));
 jest.mock('../../features/wealth/pricing/providers', () => ({ refreshPricesFromHoldings: jest.fn() }));
 
 const flushMock = flushSyncQueue as jest.MockedFunction<typeof flushSyncQueue>;
@@ -98,13 +111,22 @@ describe('user actions during an SMS batch (bug 1)', () => {
   });
 });
 
+/** flushCloud reads the session before it uploads; let that settle. */
+const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+
 describe('async actions re-read the snapshot after awaiting (bug 2)', () => {
+  beforeEach(() => {
+    // This phone already did its first full upload for the signed-in account.
+    state().updateSettings({ cloudUserId: 'cloud-user' });
+  });
+
   it('flushCloud keeps transactions and queue items added during the upload', async () => {
     state().addTransaction(makeTx('tx_before_flush'));
     const pending = deferred<{ queue: SyncQueueItem[]; ran: boolean }>();
     flushMock.mockReturnValueOnce(pending.promise);
 
     const flush = state().flushCloud();
+    await settle();
     const sent = flushMock.mock.calls[0]?.[0] ?? [];
     expect(sent.some(item => item.entityId === 'tx_before_flush')).toBe(true);
 
@@ -126,6 +148,7 @@ describe('async actions re-read the snapshot after awaiting (bug 2)', () => {
 
     const a = state().flushCloud();
     const b = state().flushCloud();
+    await settle();
     pending.resolve({ queue: [], ran: true });
     await Promise.all([a, b]);
 
@@ -202,7 +225,40 @@ describe('sync queue stays bounded in the store (bug 4)', () => {
     expect(items.map(item => item.operation)).toEqual(['delete']);
   });
 
+  it('flushCloud uploads everything already on the phone the first time an account is signed in', async () => {
+    state().addTransaction(makeTx('tx_from_before_sign_in'));
+    // A sign-in whose hook never ran (link lost behind the lock screen, older build): no queue.
+    const snapshot = state().snapshot;
+    useFinanceStore.setState({
+      snapshot: { ...snapshot, syncQueue: [], settings: { ...snapshot.settings, cloudUserId: undefined } },
+    });
+    flushMock.mockResolvedValueOnce({ queue: [], ran: true });
+
+    await state().flushCloud();
+
+    const sent = flushMock.mock.calls.at(-1)?.[0] ?? [];
+    expect(sent.map(item => item.entityId)).toEqual(
+      expect.arrayContaining(['tx_from_before_sign_in', ...state().snapshot.accounts.map(a => a.id)]),
+    );
+    expect(sent).toHaveLength(state().snapshot.transactions.length + state().snapshot.accounts.length);
+    expect(state().snapshot.settings.cloudUserId).toBe('cloud-user');
+  });
+
   it('flushCloud writes nothing when there is no cloud client or user', async () => {
+    mockCloudSession.current = null;
+    try {
+      const before = state().snapshot;
+      await state().flushCloud();
+      expect(state().snapshot).toBe(before);
+      expect(state().cloudStatus.signedIn).toBe(false);
+    } finally {
+      mockCloudSession.current = { user: { id: 'cloud-user' } };
+    }
+  });
+
+  it('flushCloud writes nothing when the server rejects the stored session', async () => {
+    state().addTransaction(makeTx('tx_session_rejected'));
+    state().updateSettings({ cloudUserId: 'cloud-user' });
     flushMock.mockResolvedValueOnce({ queue: state().snapshot.syncQueue, ran: false });
     const before = state().snapshot;
     await state().flushCloud();

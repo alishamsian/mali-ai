@@ -56,6 +56,7 @@ describe('restoreFromCloud', () => {
     pullMock.mockResolvedValueOnce({
       ok: true,
       records: {
+        sections: {},
         skipped: 0,
         accounts: [account('acc_local', 1), account('acc_cloud', 0)],
         transactions: [
@@ -95,6 +96,7 @@ describe('restoreFromCloud', () => {
     pullMock.mockResolvedValueOnce({
       ok: true,
       records: {
+        sections: {},
         skipped: 0,
         accounts: [],
         transactions: [
@@ -109,6 +111,7 @@ describe('restoreFromCloud', () => {
     pullMock.mockResolvedValueOnce({
       ok: true,
       records: {
+        sections: {},
         skipped: 0,
         accounts: [],
         transactions: [tx('tx_restored_only', 'acc_cloud', { amountRial: 9 })],
@@ -146,13 +149,15 @@ test('defers a cloud restore until a manual transfer has both sides', async () =
   const incoming = tx('cloud-leg-two', 'cloud-pair-b', { ...marker, direction: 'in', type: 'deposit' });
   const accounts = [account('cloud-pair-a', 19_000), account('cloud-pair-b', 21_000)];
   pullMock.mockResolvedValueOnce({
-    ok: true, records: { skipped: 0, accounts, transactions: [outgoing] },
+    ok: true, records: {
+        sections: {}, skipped: 0, accounts, transactions: [outgoing] },
   });
   await expect(state().restoreFromCloud()).resolves.toEqual({ ok: false, error: 'incomplete-transfer' });
   expect(state().snapshot).toBe(before);
 
   pullMock.mockResolvedValueOnce({
-    ok: true, records: { skipped: 0, accounts, transactions: [outgoing, incoming] },
+    ok: true, records: {
+        sections: {}, skipped: 0, accounts, transactions: [outgoing, incoming] },
   });
   await expect(state().restoreFromCloud()).resolves.toMatchObject({ ok: true, addedAccounts: 2, addedTransactions: 2 });
   expect(state().snapshot.transfers.find(link => link.id === 'cloud-pair')).toMatchObject({

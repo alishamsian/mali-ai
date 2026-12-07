@@ -829,7 +829,11 @@ export function SettingsCloudScreen() {
     undefined,
   );
   const flushCloud = useFinanceStore(s => s.flushCloud);
-  const enqueueFullUpload = useFinanceStore(s => s.enqueueFullUpload);
+  const completeCloudSignIn = useFinanceStore(s => s.completeCloudSignIn);
+  const cloudStatus = useFinanceStore(s => s.cloudStatus);
+  // Set while this phone still belongs to a cloud account; cleared by sign-out.
+  const linkedCloudUser = useFinanceStore(s => s.snapshot.settings.cloudUserId);
+  const forgetCloudAccount = useFinanceStore(s => s.forgetCloudAccount);
   const restoreFromCloud = useFinanceStore(s => s.restoreFromCloud);
   const [user, setUser] = useState<CloudUser | null>(null);
   const [email, setEmail] = useState('');
@@ -894,9 +898,8 @@ export function SettingsCloudScreen() {
       }
       setCodeSentTo(null);
       setCode('');
-      // Everything already on the phone goes up once; later edits queue themselves.
-      enqueueFullUpload();
-      void flushCloud();
+      // Restores onto a fresh phone, then uploads everything once; later edits queue themselves.
+      void completeCloudSignIn();
       hapticSuccess();
       appAlert(copy.signedInTitle, copy.signedInBody);
     });
@@ -939,6 +942,9 @@ export function SettingsCloudScreen() {
     return (
       <Shell title={copy.title}>
         <AppText style={styles.hint}>{copy.intro}</AppText>
+        {linkedCloudUser ? (
+          <AppText style={[styles.hint, { color: colors.expense }]}>{copy.sessionExpired}</AppText>
+        ) : null}
         {codeSentTo ? (
           <>
             <AppText style={styles.hint}>
@@ -1005,6 +1011,10 @@ export function SettingsCloudScreen() {
             error: latestError ?? '—',
           })}
         </AppText>
+      ) : cloudStatus.lastError ? (
+        <AppText style={[styles.hint, { color: colors.expense }]} selectable>
+          {interpolate(copy.syncError, { error: cloudStatus.lastError })}
+        </AppText>
       ) : null}
       <SettingsSection title={dict.settings.sections.danger}>
         <SettingsNavRow
@@ -1016,7 +1026,11 @@ export function SettingsCloudScreen() {
               {
                 text: dict.common.confirm,
                 style: 'destructive',
-                onPress: () => void run(signOutCloud),
+                onPress: () =>
+                  void run(async () => {
+                    await signOutCloud();
+                    forgetCloudAccount();
+                  }),
               },
             ])
           }

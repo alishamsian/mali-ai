@@ -381,6 +381,10 @@ export interface UserSettings {
   /** Last encrypted backup file confirmed written by the system picker on this device. */
   lastBackupFileAt?: string;
   lastCloudFlushAt?: string;
+  /** Cloud account whose first full upload is queued on this device; another id re-uploads. */
+  cloudUserId?: string;
+  /** Content hash of each section document last stored in the cloud (see services/sync/sections). */
+  cloudSectionHashes?: Record<string, string>;
 }
 
 export interface MonthlySnapshot {
