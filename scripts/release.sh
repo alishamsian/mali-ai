@@ -23,7 +23,8 @@ grep -q "UPDATE_MANIFEST_URL=https://" .env || { echo "Set UPDATE_MANIFEST_URL i
 CODE=$(( $(sed -n 's/.*versionCode \([0-9]*\).*/\1/p' "$GRADLE") + 1 ))
 sed -i '' "s/versionCode [0-9]*/versionCode $CODE/; s/versionName \"[^\"]*\"/versionName \"$VERSION\"/" "$GRADLE"
 sed -i '' "s/APP_VERSION = '[^']*'/APP_VERSION = '$VERSION'/" src/app/config/version.ts
-git commit -q -m "Release $VERSION" -- "$GRADLE" src/app/config/version.ts
+npm version "$VERSION" --no-git-tag-version --allow-same-version >/dev/null
+git commit -q -m "Release $VERSION" -- "$GRADLE" src/app/config/version.ts package.json package-lock.json
 
 export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
