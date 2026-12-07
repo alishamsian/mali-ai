@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, View } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Fingerprint } from 'lucide-react-native';
-import { useAppTheme } from '../../theme/ThemeBridge';
-import { useThemedStyles } from '../../theme/useThemedStyles';
+import { Delete, Fingerprint, LockKeyhole } from 'lucide-react-native';
 import { AppText } from '../ui/AppText';
-import { NightCanvas } from '../ui/NightCanvas';
+import { PressScale } from '../ui/PressScale';
+import { LButton, useLapis } from '../lapis/Lapis';
+import { LAPIS_FONT, LAPIS_TYPE } from '../../theme/lapis';
+import { toPersianDigits } from '../../utils/numbers/digits';
 import { useAuthStore } from '../../store/auth/store';
 import { useFinanceStore } from '../../store/finance/store';
 import {
@@ -27,53 +28,15 @@ import { t } from '../../i18n';
 
 const PIN_LENGTH = 6;
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'] as const;
+const STYLES = StyleSheet.create({
+  root: { flex: 1 },
+  overlay: { ...StyleSheet.absoluteFillObject, zIndex: 1000, elevation: 1000 },
+});
 
 export function LockGate({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
-  const { colors } = useAppTheme();
-  const styles = useThemedStyles(c => ({
-    root: { flex: 1 },
-    overlay: {
-      ...StyleSheet.absoluteFillObject,
-      zIndex: 1000,
-      elevation: 1000,
-    },
-    overlayCanvas: { flex: 1 },
-    wrap: { flex: 1, paddingHorizontal: 28, alignItems: 'center' },
-    center: { textAlign: 'center', marginTop: 16 },
-    mark: {
-      width: 72,
-      height: 72,
-      borderRadius: 20,
-      backgroundColor: c.primary,
-      transform: [{ rotate: '8deg' }],
-    },
-    dots: { flexDirection: 'row-reverse', gap: 10, marginVertical: 28 },
-    dot: {
-      width: 12,
-      height: 12,
-      borderRadius: 6,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    dotOn: { backgroundColor: c.primary, borderColor: c.primary },
-    dotErr: { borderColor: c.expense },
-    err: { color: c.expense, marginBottom: 8 },
-    bio: { alignItems: 'center', gap: 8, marginBottom: 16 },
-    pad: { flexDirection: 'row', flexWrap: 'wrap', width: 276, justifyContent: 'center' },
-    key: {
-      width: 84,
-      height: 64,
-      alignItems: 'center',
-      justifyContent: 'center',
-      margin: 4,
-      borderRadius: 18,
-      backgroundColor: 'rgba(16,24,28,0.8)',
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    keyGhost: { backgroundColor: 'transparent', borderColor: 'transparent' },
-  }));
+  const { p, mode } = useLapis();
+  const styles = STYLES;
   const enabled = useFinanceStore(s => s.snapshot.settings.appLockEnabled);
   const biometricUnlock = useFinanceStore(s => s.snapshot.settings.biometricUnlock);
   const unlocked = useAuthStore(s => s.vaultUnlocked);
@@ -229,65 +192,110 @@ export function LockGate({ children }: { children: React.ReactNode }) {
   };
 
   if (showLock) {
+    const keyStyle = {
+      width: 84,
+      height: 64,
+      margin: 5,
+      borderRadius: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: p.surface,
+      shadowColor: '#101840',
+      shadowOpacity: mode === 'light' ? 0.05 : 0,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 3 },
+      elevation: mode === 'light' ? 1 : 0,
+    } as const;
     return (
       <View style={styles.root}>
-        <View style={styles.overlay} pointerEvents="auto">
-          <NightCanvas style={styles.overlayCanvas}>
-            <View style={[styles.wrap, { paddingTop: insets.top + 48 }]}>
-              <View style={styles.mark} />
-              <AppText variant="title" style={styles.center}>
-                {hasPin === null ? dict.common.loading : dict.profile.unlock}
-              </AppText>
+        <View style={[styles.overlay, { backgroundColor: p.bg }]} pointerEvents="auto">
+          <View style={{ flex: 1, alignItems: 'center', paddingHorizontal: 28, paddingTop: insets.top + 56, paddingBottom: insets.bottom + 24 }}>
+            <View style={{ width: 64, height: 64, borderRadius: 20, backgroundColor: p.lapis, alignItems: 'center', justifyContent: 'center' }}>
               {hasPin === false ? (
-                <>
-                  <AppText style={styles.err}>{dict.profile.pinUnavailable}</AppText>
-                  <Pressable accessibilityRole="button" onPress={() => void refreshPinState()}>
-                    <AppText>{dict.storageError.retry}</AppText>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => void resetLock()}
-                    style={{ marginTop: 12 }}>
-                    <AppText style={styles.center}>{dict.profile.resetLock}</AppText>
-                  </Pressable>
-                </>
-              ) : null}
-              <View style={styles.dots}>
-                {Array.from({ length: PIN_LENGTH }, (_, i) => (
+                <LockKeyhole size={28} color="#FFFFFF" />
+              ) : (
+                <AppText style={{ color: '#FFFFFF', fontSize: 32, lineHeight: 46, fontFamily: LAPIS_FONT.bold }}>پ</AppText>
+              )}
+            </View>
+            <AppText style={[LAPIS_TYPE.title, { color: p.ink, textAlign: 'center', marginTop: 18 }]} accessibilityRole="header">
+              {hasPin === null ? dict.common.loading : dict.profile.unlock}
+            </AppText>
+            {hasPin === false ? (
+              <View style={{ alignItems: 'center', gap: 10, marginTop: 8, alignSelf: 'stretch' }}>
+                <AppText style={[LAPIS_TYPE.body, { color: p.text2, textAlign: 'center' }]}>{dict.profile.pinUnavailable}</AppText>
+                <LButton label={dict.storageError.retry} kind="soft" size="md" onPress={() => void refreshPinState()} style={{ alignSelf: 'stretch' }} />
+                <LButton label={dict.profile.resetLock} kind="ghost" size="md" onPress={() => void resetLock()} style={{ alignSelf: 'stretch' }} />
+              </View>
+            ) : (
+              <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'center', marginTop: 2 }]}>
+                {`رمز ${toPersianDigits(PIN_LENGTH)} رقمی که خودت گذاشتی`}
+              </AppText>
+            )}
+            <View style={{ flexDirection: 'row-reverse', gap: 14, marginTop: 28, marginBottom: 14 }}>
+              {Array.from({ length: PIN_LENGTH }, (_, i) => {
+                const on = pin.length > i;
+                return (
                   <View
                     key={i}
-                    style={[styles.dot, pin.length > i && styles.dotOn, error && styles.dotErr]}
+                    style={{
+                      width: 14,
+                      height: 14,
+                      borderRadius: 7,
+                      backgroundColor: error ? p.expense : on ? p.lapis : 'transparent',
+                      borderWidth: on || error ? 0 : 2,
+                      borderColor: p.line2,
+                    }}
                   />
-                ))}
-              </View>
-              {locked ? (
-                <AppText variant="caption" style={styles.err}>
-                  {dict.profile.pinLocked}
-                </AppText>
-              ) : error ? (
-                <AppText variant="caption" style={styles.err}>
-                  {dict.profile.pinWrong}
-                </AppText>
-              ) : null}
-              {biometricUnlock ? (
-                <Pressable onPress={() => void tryBiometric()} style={styles.bio} disabled={busy}>
-                  <Fingerprint color={colors.primary} size={22} />
-                  <AppText variant="kicker">{dict.profile.biometric}</AppText>
-                </Pressable>
-              ) : null}
-              <View style={styles.pad}>
-                {KEYS.map((k, index) => (
-                  <Pressable
-                    key={`${k}-${index}`}
-                    onPress={() => void push(k)}
-                    style={[styles.key, !k && styles.keyGhost]}
-                    disabled={!k || locked || busy || hasPin !== true}>
-                    <AppText variant="title">{k}</AppText>
-                  </Pressable>
-                ))}
-              </View>
+                );
+              })}
             </View>
-          </NightCanvas>
+            <View style={{ minHeight: 22 }}>
+              {locked ? (
+                <AppText style={[LAPIS_TYPE.caption, { color: p.warn, textAlign: 'center' }]}>{dict.profile.pinLocked}</AppText>
+              ) : error ? (
+                <AppText style={[LAPIS_TYPE.caption, { color: p.expense, textAlign: 'center' }]}>{dict.profile.pinWrong}</AppText>
+              ) : null}
+            </View>
+            <View style={{ flex: 1, minHeight: 16 }} />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', width: 282, justifyContent: 'center' }}>
+              {KEYS.map((k, index) => {
+                const disabled = locked || busy || hasPin !== true;
+                if (k === '⌫') {
+                  return (
+                    <PressScale
+                      key="del"
+                      onPress={() => void push(k)}
+                      disabled={disabled}
+                      accessibilityRole="button"
+                      accessibilityLabel="پاک کردن"
+                      style={[keyStyle, { backgroundColor: 'transparent', shadowOpacity: 0, elevation: 0 }]}>
+                      <Delete size={24} color={p.ink} />
+                    </PressScale>
+                  );
+                }
+                if (!k) {
+                  return biometricUnlock ? (
+                    <PressScale
+                      key="bio"
+                      onPress={() => void tryBiometric()}
+                      disabled={busy || hasPin !== true}
+                      accessibilityRole="button"
+                      accessibilityLabel={dict.profile.biometric}
+                      style={[keyStyle, { backgroundColor: p.lapisSoft, shadowOpacity: 0, elevation: 0 }]}>
+                      <Fingerprint size={26} color={p.lapisText} />
+                    </PressScale>
+                  ) : (
+                    <View key={`empty-${index}`} style={[keyStyle, { backgroundColor: 'transparent', shadowOpacity: 0, elevation: 0 }]} />
+                  );
+                }
+                return (
+                  <PressScale key={k} onPress={() => void push(k)} disabled={disabled} accessibilityRole="button" style={[keyStyle, disabled && { opacity: 0.5 }]}>
+                    <AppText style={{ fontSize: 26, lineHeight: 38, color: p.ink, fontFamily: LAPIS_FONT.semibold }}>{k}</AppText>
+                  </PressScale>
+                );
+              })}
+            </View>
+          </View>
         </View>
       </View>
     );

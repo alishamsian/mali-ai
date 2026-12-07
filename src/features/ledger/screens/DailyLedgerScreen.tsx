@@ -5,7 +5,8 @@ import { MonthSpendCard, type MonthDay } from '../components/MonthSpendCard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-react-native';
+import { CalendarPlus, ChevronLeft, ChevronRight, MessageSquareText, Mic, Search, SlidersHorizontal } from 'lucide-react-native';
+import { LEmptyState } from '../../../components/lapis/LEmptyState';
 import { useAppTheme } from '../../../theme/ThemeBridge';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { AppText } from '../../../components/ui/AppText';
@@ -17,7 +18,6 @@ import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { FilterChip } from '../../../components/ui/FilterChip';
 import { PressScale } from '../../../components/ui/PressScale';
 import { MoneyText } from '../../../components/ui/MoneyText';
-import { PrimaryButton } from '../../../components/ui/PrimaryButton';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { appAlert, appToast } from '../../../components/ui/AppAlert';
 import { CATEGORY_COLOR } from '../../../theme/accents';
@@ -592,17 +592,30 @@ export function DailyLedgerScreen() {
           </>
         }
         ListEmptyComponent={view === 'month' ? null : (
-          <GlassPanel style={styles.empty}>
-            <AppText style={styles.sectionTitle}>
-              {rawDayTx.length ? dict.daily.filterEmpty : dict.daily.empty}
-            </AppText>
-            <AppText style={styles.muted}>
-              {rawDayTx.length ? dict.daily.filterEmptyHint : dict.daily.emptyHint}
-            </AppText>
-            {rawDayTx.length ? (
-              <PrimaryButton label={dict.daily.clearFilters} onPress={clearFilters} />
-            ) : null}
-          </GlassPanel>
+          rawDayTx.length ? (
+            <LEmptyState
+              icon={SlidersHorizontal}
+              title={dict.daily.filterEmpty}
+              body={dict.daily.filterEmptyHint}
+              primary={{ label: dict.daily.clearFilters, onPress: clearFilters }}
+              style={{ marginHorizontal: 16, marginTop: 8 }}
+            />
+          ) : (
+            <LEmptyState
+              icon={CalendarPlus}
+              title={isToday ? 'امروز هنوز خالیه' : dict.daily.empty}
+              body={isToday ? 'هر خرجی کردی، همین‌جا ثبتش کن؛ کمتر از ده ثانیه طول می‌کشه.' : dict.daily.emptyHint}
+              primary={{ label: isToday ? 'ثبت اولین تراکنش' : 'ثبت برای این روز', onPress: openAdd }}
+              secondary={{ label: 'با صدا', icon: Mic, onPress: () => navigation.navigate('VoiceEntry') }}
+              note={
+                snapshot.settings.smsProcessingEnabled
+                  ? 'پیامک بانک که بیاد، خودش اینجا ثبت می‌شه.'
+                  : 'پیامک بانک رو روشن کنی، خرج‌ها خودشون اینجا میان.'
+              }
+              noteIcon={MessageSquareText}
+              style={{ marginHorizontal: 16, marginTop: 8 }}
+            />
+          )
         )}
         ListFooterComponent={
           <View style={styles.footer}>

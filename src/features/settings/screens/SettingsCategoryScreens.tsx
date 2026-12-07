@@ -1392,6 +1392,11 @@ export function SettingsDeveloperScreen() {
           last
         />
       </SettingsSection>
+      <SettingsSection title="پیش‌نمایش صفحه‌های شروع">
+        <SettingsNavRow title="معرفی (Onboarding)" onPress={() => navigateRoot(navigation, 'Onboarding')} />
+        <SettingsNavRow title="تنظیم سریع" onPress={() => navigateRoot(navigation, 'QuickSetup')} />
+        <SettingsNavRow title="ورود" onPress={() => navigateRoot(navigation, 'Auth')} last />
+      </SettingsSection>
     </Shell>
   );
 }

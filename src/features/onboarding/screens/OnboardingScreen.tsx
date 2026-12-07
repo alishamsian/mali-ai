@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
@@ -7,10 +7,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppText } from '../../../components/ui/AppText';
 import { NightCanvas } from '../../../components/ui/NightCanvas';
-import { PrimaryButton } from '../../../components/ui/PrimaryButton';
+import { PressScale } from '../../../components/ui/PressScale';
+import { LButton, useLapis } from '../../../components/lapis/Lapis';
+import { LAPIS_FONT, LAPIS_RADIUS, LAPIS_TYPE } from '../../../theme/lapis';
 import { t } from '../../../i18n';
-import { useAppTheme } from '../../../theme/ThemeBridge';
-import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { hapticTap } from '../../../utils/haptics';
 import type { RootStackParamList } from '../../../app/navigation/types';
 import { AutoVignette, OverviewVignette, PrivacyVignette } from '../components/IntroVignettes';
@@ -31,7 +31,7 @@ export function OnboardingScreen({
   navigation: NativeStackNavigationProp<RootStackParamList>;
 }) {
   const insets = useSafeAreaInsets();
-  const { colors } = useAppTheme();
+  const { p } = useLapis();
   const dict = t().onboarding;
   const [index, setIndex] = useState(0);
   const last = index === PAGES.length - 1;
@@ -59,109 +59,51 @@ export function OnboardingScreen({
       }
     });
 
-  const styles = useThemedStyles((c, th) => ({
-    screen: {
-      flex: 1,
-      paddingTop: insets.top + 12,
-      paddingBottom: insets.bottom + 20,
-      paddingHorizontal: 24,
-    },
-    top: {
-      flexDirection: 'row-reverse',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      minHeight: 44,
-    },
-    brand: {
-      width: 40,
-      height: 40,
-      borderRadius: 14,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.primary,
-    },
-    brandGlyph: {
-      color: c.onPrimary,
-      fontSize: 22,
-      lineHeight: 32,
-      fontFamily: th.typography.fontFamily.bold,
-    },
-    skip: { color: c.textMuted, fontSize: 14, padding: 8 },
-    stage: { flex: 1, justifyContent: 'center' },
-    text: { gap: 10, marginBottom: 28 },
-    title: {
-      textAlign: 'right',
-      color: c.text,
-      fontSize: 28,
-      lineHeight: 42,
-      fontFamily: th.typography.fontFamily.bold,
-    },
-    body: { textAlign: 'right', color: c.textSecondary, fontSize: 15, lineHeight: 26 },
-    dots: { flexDirection: 'row-reverse', gap: 6, marginBottom: 20 },
-    dot: { height: 6, borderRadius: 3 },
-    restore: { alignItems: 'center', paddingTop: 14 },
-    restoreText: { color: c.textMuted, fontSize: 13 },
-  }));
-
   return (
     <NightCanvas>
       <GestureDetector gesture={swipe}>
-        <View style={styles.screen}>
-          <View style={styles.top}>
-            <View style={styles.brand}>
-              <AppText style={styles.brandGlyph}>پ</AppText>
+        <View style={{ flex: 1, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20, paddingHorizontal: 24 }}>
+          <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', minHeight: 44 }}>
+            <View style={{ width: 40, height: 40, borderRadius: LAPIS_RADIUS.tile, alignItems: 'center', justifyContent: 'center', backgroundColor: p.lapis }}>
+              <AppText style={{ color: '#FFFFFF', fontSize: 22, lineHeight: 32, fontFamily: LAPIS_FONT.bold }}>پ</AppText>
             </View>
-            {!last ? (
-              <Pressable
-                onPress={() => navigation.replace('QuickSetup')}
-                accessibilityRole="button"
-                hitSlop={10}>
-                <AppText style={styles.skip}>{dict.skipIntro}</AppText>
-              </Pressable>
-            ) : null}
+            {index > 0 ? (
+              <PressScale onPress={() => go(index - 1)} accessibilityRole="button" hitSlop={10}>
+                <AppText style={[LAPIS_TYPE.label, { color: p.text2, padding: 8 }]}>قبلی</AppText>
+              </PressScale>
+            ) : (
+              <PressScale onPress={() => navigation.replace('QuickSetup')} accessibilityRole="button" hitSlop={10}>
+                <AppText style={[LAPIS_TYPE.label, { color: p.muted, padding: 8 }]}>{dict.skipIntro}</AppText>
+              </PressScale>
+            )}
           </View>
 
-          <View style={styles.stage} key={`stage-${index}`}>
+          <View style={{ flex: 1, justifyContent: 'center' }} key={`stage-${index}`}>
             <page.Vignette />
           </View>
 
-          <Animated.View
-            key={`text-${index}`}
-            entering={FadeInDown.duration(380)}
-            style={styles.text}>
-            <AppText style={styles.title} accessibilityRole="header">
+          <Animated.View key={`text-${index}`} entering={FadeInDown.duration(380)} style={{ gap: 10, marginBottom: 24 }}>
+            <AppText style={{ textAlign: 'right', color: p.ink, fontSize: 27, lineHeight: 42, fontFamily: LAPIS_FONT.bold }} accessibilityRole="header">
               {dict[page.title]}
             </AppText>
-            <AppText style={styles.body}>{dict[page.body]}</AppText>
+            <AppText style={[LAPIS_TYPE.body, { textAlign: 'right', color: p.text2, lineHeight: 26 }]}>{dict[page.body]}</AppText>
           </Animated.View>
 
-          <View style={styles.dots} accessibilityLabel={`${index + 1} / ${PAGES.length}`}>
+          <View style={{ flexDirection: 'row-reverse', gap: 6, marginBottom: 20 }} accessibilityLabel={`${index + 1} / ${PAGES.length}`}>
             {PAGES.map((_, i) => (
               <Animated.View
                 key={i}
                 entering={FadeIn}
-                style={[
-                  styles.dot,
-                  {
-                    width: i === index ? 22 : 6,
-                    backgroundColor: i === index ? colors.text : colors.glassBorder,
-                  },
-                ]}
+                style={{ height: 6, borderRadius: 3, width: i === index ? 22 : 6, backgroundColor: i <= index ? p.lapis : p.line2 }}
               />
             ))}
           </View>
 
-          <PrimaryButton
-            label={last ? dict.getStarted : dict.continue}
-            onPress={() => go(index + 1)}
-          />
+          <LButton label={last ? dict.getStarted : dict.continue} onPress={() => go(index + 1)} />
           {index === 0 ? (
-            <Pressable
-              onPress={() => navigation.navigate('SettingsBackup')}
-              style={styles.restore}
-              accessibilityRole="button">
-              <AppText style={styles.restoreText}>{dict.haveBackup}</AppText>
-            </Pressable>
+            <PressScale onPress={() => navigation.navigate('SettingsBackup')} style={{ alignItems: 'center', paddingTop: 14 }} accessibilityRole="button">
+              <AppText style={[LAPIS_TYPE.caption, { color: p.muted }]}>{dict.haveBackup}</AppText>
+            </PressScale>
           ) : null}
         </View>
       </GestureDetector>

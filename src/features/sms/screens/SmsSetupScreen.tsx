@@ -11,6 +11,8 @@ import {
 } from 'lucide-react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppText } from '../../../components/ui/AppText';
+import { LButton, LCard, useLapis } from '../../../components/lapis/Lapis';
+import { LAPIS_FONT, LAPIS_TYPE } from '../../../theme/lapis';
 import { NightCanvas } from '../../../components/ui/NightCanvas';
 import { GlassPanel } from '../../../components/ui/GlassPanel';
 import { PressScale } from '../../../components/ui/PressScale';
@@ -47,6 +49,7 @@ const fa = (n: number) => toPersianDigits(n.toLocaleString('en-US').replace(/,/g
 export function SmsSetupScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { colors } = useAppTheme();
+  const { p: lp } = useLapis();
   const dict = t().smsSetup;
   const firstRun = useFinanceStore(s => !s.snapshot.settings.onboardingCompleted);
   const hasReview = useFinanceStore(s => s.snapshot.unknownSms.length > 0 ||
@@ -290,14 +293,30 @@ export function SmsSetupScreen({ navigation }: Props) {
       case 'denied':
         return (
           <>
-            {stage(MessageSquareLock, dict.deniedTitle, dict.deniedBody)}
+            <View style={{ alignItems: 'center', gap: 6, marginTop: 24 }}>
+              <View style={{ width: 72, height: 72, borderRadius: 24, backgroundColor: lp.warnSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
+                <MessageSquareLock size={34} strokeWidth={1.7} color={lp.warn} />
+              </View>
+              <AppText style={[LAPIS_TYPE.title, { color: lp.ink, textAlign: 'center' }]} accessibilityRole="header">{dict.deniedTitle}</AppText>
+              <AppText style={[LAPIS_TYPE.body, { color: lp.text2, textAlign: 'center', alignSelf: 'stretch' }]}>{dict.deniedBody}</AppText>
+            </View>
+            <LCard style={{ marginTop: 20, paddingVertical: 4 }}>
+              {[dict.deniedStep1, dict.deniedStep2, dict.deniedStep3].map((step, i) => (
+                <View key={step} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 12, minHeight: 52, borderTopWidth: i ? 1 : 0, borderColor: lp.line }}>
+                  <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: lp.lapisSoft, alignItems: 'center', justifyContent: 'center' }}>
+                    <AppText style={[LAPIS_TYPE.micro, { color: lp.lapisText, fontFamily: LAPIS_FONT.bold }]}>{toPersianDigits(i + 1)}</AppText>
+                  </View>
+                  <AppText style={[LAPIS_TYPE.label, { flex: 1, color: lp.ink, textAlign: 'right' }]}>{step}</AppText>
+                </View>
+              ))}
+            </LCard>
+            <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, marginTop: 10, paddingHorizontal: 6 }}>
+              <ShieldCheck size={13} color={lp.muted} />
+              <AppText style={[LAPIS_TYPE.caption, { flex: 1, color: lp.muted, textAlign: 'right' }]}>{dict.pointLocal}</AppText>
+            </View>
             <View style={styles.spacer} />
-            <PrimaryButton label={dict.retry} onPress={() => void start()} />
-            <Pressable onPress={() => void Linking.openSettings()} style={styles.later}>
-              <AppText style={[styles.laterText, { color: colors.text }]}>
-                {dict.openSettings}
-              </AppText>
-            </Pressable>
+            <LButton label={dict.openPhoneSettings} onPress={() => void Linking.openSettings()} />
+            <LButton label={dict.retry} kind="soft" size="md" style={{ marginTop: 8 }} onPress={() => void start()} />
             {later()}
           </>
         );

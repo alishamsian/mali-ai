@@ -1,6 +1,7 @@
 import { AppAlertHost } from '../components/ui/AppAlert';
 import React, { useEffect } from 'react';
-import { DevSettings, I18nManager, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Appearance, DevSettings, I18nManager, Pressable, StyleSheet, Text, View } from 'react-native';
+import { LAPIS_FONT, lapisPalette } from '../theme/lapis';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -10,7 +11,6 @@ import { ErrorBoundary } from '../components/errors/ErrorBoundary';
 import { AppMotionBridge } from '../components/motion/AppMotionBridge';
 import { useFinanceStore } from '../store/finance/store';
 import { ThemeBridge, useAppTheme } from '../theme/ThemeBridge';
-import { typography } from '../theme/typography';
 import { t } from '../i18n';
 import { startCategoryLookSync } from '../features/categories/categoryLook';
 
@@ -75,9 +75,23 @@ function AppShell() {
   );
 }
 
+function bootPalette() {
+  return lapisPalette(Appearance.getColorScheme() === 'dark' ? 'dark' : 'light');
+}
+
+/** While the encrypted store opens: the brand tile and a quiet line, never a blank screen. */
 function BootSplash() {
   // بدون subscribe به تم — تا App ریشه با هر تغییر تم دوباره درخت را نسازد
-  return <View style={{ flex: 1, backgroundColor: '#DDE3E5' }} />;
+  const p = bootPalette();
+  return (
+    <View style={[bootStyles.root, { backgroundColor: p.bg }]}>
+      <View style={[bootStyles.tile, { backgroundColor: p.lapis }]}>
+        <Text style={bootStyles.tileText}>پ</Text>
+      </View>
+      <ActivityIndicator color={p.lapis} style={{ marginTop: 28 }} />
+      <Text style={[bootStyles.caption, { color: p.muted }]}>{t().common.readingData}</Text>
+    </View>
+  );
 }
 
 /** Shown when the encrypted store cannot be opened. Saves nothing, so retry is safe. */
@@ -91,41 +105,31 @@ function StorageErrorScreen({
   onRetry: () => void;
 }) {
   const copy = t().storageError;
+  const p = bootPalette();
   return (
-    <View style={errorStyles.root}>
-      <Text style={errorStyles.title}>{copy.title}</Text>
-      <Text style={errorStyles.body}>{code === 'key-mismatch' ? copy.mismatch : copy.body}</Text>
-      <Text style={errorStyles.code}>{__DEV__ && detail ? `${code} · ${detail}` : code}</Text>
-      <Pressable accessibilityRole="button" onPress={onRetry} style={errorStyles.button}>
-        <Text style={errorStyles.buttonLabel}>{copy.retry}</Text>
+    <View style={[bootStyles.root, { backgroundColor: p.bg, alignItems: 'stretch', padding: 24 }]}>
+      <View style={[bootStyles.tile, { backgroundColor: p.warnSoft, alignSelf: 'center' }]}>
+        <Text style={[bootStyles.tileText, { color: p.warn }]}>!</Text>
+      </View>
+      <Text style={[bootStyles.title, { color: p.ink }]}>{copy.title}</Text>
+      <Text style={[bootStyles.body, { color: p.text2 }]}>{code === 'key-mismatch' ? copy.mismatch : copy.body}</Text>
+      <Text style={[bootStyles.caption, { color: p.faint }]}>{__DEV__ && detail ? `${code} · ${detail}` : code}</Text>
+      <Pressable accessibilityRole="button" onPress={onRetry} style={[bootStyles.button, { backgroundColor: p.lapis }]}>
+        <Text style={bootStyles.buttonLabel}>{copy.retry}</Text>
       </Pressable>
     </View>
   );
 }
 
-const errorStyles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#DDE3E5', justifyContent: 'center', padding: 24, gap: 16 },
-  title: {
-    color: '#111316',
-    fontSize: 20,
-    fontFamily: typography.fontFamily.bold,
-    textAlign: 'right',
-  },
-  body: {
-    color: '#454B53',
-    fontSize: 15,
-    lineHeight: 26,
-    fontFamily: typography.fontFamily.regular,
-    textAlign: 'right',
-  },
-  code: { color: '#5F656D', fontSize: 12, textAlign: 'right' },
-  button: {
-    backgroundColor: '#111316',
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  buttonLabel: { color: '#fff', fontSize: 16, fontFamily: typography.fontFamily.semibold },
+const bootStyles = StyleSheet.create({
+  root: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  tile: { width: 72, height: 72, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  tileText: { color: '#FFFFFF', fontSize: 36, lineHeight: 52, fontFamily: LAPIS_FONT.bold },
+  caption: { fontSize: 13, lineHeight: 22, marginTop: 10, textAlign: 'center', fontFamily: LAPIS_FONT.medium },
+  title: { fontSize: 22, lineHeight: 34, marginTop: 20, textAlign: 'center', fontFamily: LAPIS_FONT.bold },
+  body: { fontSize: 15, lineHeight: 26, marginTop: 6, textAlign: 'center', fontFamily: LAPIS_FONT.regular },
+  button: { borderRadius: 16, height: 56, marginTop: 24, alignItems: 'center', justifyContent: 'center' },
+  buttonLabel: { color: '#fff', fontSize: 16, fontFamily: LAPIS_FONT.semibold },
 });
 
 if (__DEV__) {

@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { GlassPanel } from '../../../components/ui/GlassPanel';
-import { EmptyState } from '../../../components/feedback/EmptyState';
 import { PrimaryButton } from '../../../components/ui/PrimaryButton';
 import { AmountInput } from '../../../components/ui/AmountInput';
 import { interpolate, t } from '../../../i18n';
@@ -25,7 +24,8 @@ import { buildDashboardModel } from '../../dashboard/lib/dashboardModel';
 import { jalaliDayKey, jalaliWeekdayShort } from '../../../utils/dates/jalali';
 import { MoneyText } from '../../../components/ui/MoneyText';
 import { LAPIS_FONT, LAPIS_GRADIENT, LAPIS_ON_HERO, LAPIS_RADIUS, LAPIS_TYPE, lapisCategoryHue, lapisShadow } from '../../../theme/lapis';
-import { Check, ChevronLeft, Lightbulb, Plus, Tag } from 'lucide-react-native';
+import { Check, ChevronLeft, Lightbulb, PiggyBank, Plus, Tag } from 'lucide-react-native';
+import { LEmptyState } from '../../../components/lapis/LEmptyState';
 import { categoryIcons } from '../../../components/lists/TransactionRow';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import type { Budget, BudgetCategory, CategoryId } from '../../../types/finance';
@@ -329,14 +329,16 @@ export function BudgetsPanel({ onGoals }: { onGoals?: () => void } = {}) {
 
   if (limit == null) {
     return (
-      <GlassPanel radius={26} style={styles.panel}>
-        <EmptyState
-          title={dict.budgets.empty}
-          subtitle={dict.budgets.emptyHint}
-          actionLabel={dict.budgets.setUp}
-          onAction={openEditor}
-        />
-      </GlassPanel>
+      <LEmptyState
+        icon={PiggyBank}
+        title="بودجه بساز، با خیال راحت خرج کن"
+        body="یه سقف ماهانه بذار؛ پولت هر روز می‌گه چقدر می‌تونی خرج کنی و کجا داری تند می‌ری."
+        primary={{ label: dict.budgets.setUp, onPress: openEditor, testID: 'budget-setup' }}
+        secondary={onGoals ? { label: 'یه هدف بساز', onPress: onGoals } : undefined}
+        note="هر وقت خواستی سقف‌ها رو عوض کن؛ چیزی قفل نمی‌شه."
+        noteIcon={Lightbulb}
+        style={{ marginTop: 4 }}
+      />
     );
   }
 

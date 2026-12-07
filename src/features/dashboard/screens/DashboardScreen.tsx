@@ -17,16 +17,18 @@ import {
   Bell,
   Sparkles,
   Target,
+  ReceiptText,
   Wallet,
   X,
 } from 'lucide-react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { LCardHeader, LStatusScrim } from '../../../components/lapis/Lapis';
+import { LEmptyState, LSetupChecklist, type SetupStep } from '../../../components/lapis/LEmptyState';
+import { isGuestFingerprint } from '../../../database/seed/guestPreview';
 import { QuickActions } from '../components/QuickActions';
 import { AppText } from '../../../components/ui/AppText';
 import { MoneyText } from '../../../components/ui/MoneyText';
 import { PressScale } from '../../../components/ui/PressScale';
-import { PrimaryButton } from '../../../components/ui/PrimaryButton';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { SwipeTxRow } from '../../../components/lists/SwipeTxRow';
 import { categoryIcons } from '../../../components/lists/TransactionRow';
@@ -324,6 +326,14 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
   const hasBudget = model.budgetLimitRial != null && model.remainingRial != null;
   const leftShown = useCountUp(Math.max(0, model.todayLeftRial));
   const review = selectReviewItems(snapshot);
+  const ownTxCount = useMemo(() => transactions.filter(tx => !isGuestFingerprint(tx.fingerprint, tx.id)).length, [transactions]);
+  const setupSteps: SetupStep[] = [
+    { key: 'account', title: 'یه حساب بانکی اضافه کن', sub: 'تا موجودی همهٔ کارت‌هات یه‌جا دیده بشه', done: accounts.length > 0, onPress: () => navigation.navigate('SettingsAccounts') },
+    { key: 'sms', title: 'پیامک بانک رو روشن کن', sub: 'خرج و درآمدها خودشون ثبت می‌شن', done: settings.smsProcessingEnabled, onPress: onScan },
+    { key: 'tx', title: 'اولین تراکنش رو ثبت کن', sub: 'دستی یا با صدا، کمتر از ده ثانیه', done: ownTxCount > 0, onPress: () => navigation.navigate('AddTransaction', { mode: 'expense' }) },
+    { key: 'budget', title: 'یه بودجهٔ ماهانه بذار', sub: 'تا بدونی هر روز چقدر می‌تونی خرج کنی', done: hasBudget, onPress: () => navigation.navigate('Plan', { section: 'budgets' }) },
+  ];
+  const showSetup = ownTxCount < 30 && setupSteps.some(step => !step.done);
   const reviewCount = review.transactions.length + review.unknown.length;
   const gap = useMemo(
     () =>
@@ -631,6 +641,10 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
           smsCount={reviewCount}
         />
 
+        {showSetup ? (
+          <LSetupChecklist title="چند قدم تا یه پولت کامل" steps={setupSteps} style={{ marginHorizontal: 16, marginBottom: 14 }} />
+        ) : null}
+
         {insight && !hidden ? (
           <PressScale
             onPress={() => navigation.navigate('Analytics', { section: 'recap' })}
@@ -937,20 +951,14 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
             })}
           </View>
         ) : (
-          <View style={styles.empty}>
-            <AppText style={styles.emptyTitle}>{dict.dashboard.emptyTitle}</AppText>
-            <AppText style={styles.emptyBody}>{dict.dashboard.emptyBody}</AppText>
-            <View style={{ alignSelf: 'stretch' }}>
-              <PrimaryButton
-                label={
-                  settings.smsProcessingEnabled
-                    ? dict.dashboard.scanInbox
-                    : dict.dashboard.connectSms
-                }
-                onPress={onScan}
-              />
-            </View>
-          </View>
+          <LEmptyState
+            icon={ReceiptText}
+            title={dict.dashboard.emptyTitle}
+            body={dict.dashboard.emptyBody}
+            primary={{ label: settings.smsProcessingEnabled ? dict.dashboard.scanInbox : dict.dashboard.connectSms, onPress: onScan }}
+            secondary={{ label: 'ثبت دستی', onPress: () => navigation.navigate('AddTransaction', { mode: 'expense' }) }}
+            style={{ marginHorizontal: 16 }}
+          />
         )}
       </ScrollView>
       <LStatusScrim />

@@ -3,11 +3,10 @@ import { RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Plus } from 'lucide-react-native';
+import { Gem, Plus, ShieldCheck } from 'lucide-react-native';
+import { LEmptyState, LOfflineNotice } from '../../../components/lapis/LEmptyState';
 import { useAppTheme } from '../../../theme/ThemeBridge';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
-import { EmptyState } from '../../../components/feedback/EmptyState';
-import { AlertBanner } from '../../../components/ui/AlertBanner';
 import { NightCanvas } from '../../../components/ui/NightCanvas';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { t, interpolate } from '../../../i18n';
@@ -229,11 +228,7 @@ export function AccountsScreen() {
 
         {priceError ? (
           <View style={{ paddingHorizontal: 16, marginBottom: 10 }}>
-            <AlertBanner
-              tone="warn"
-              message={dict.wealth.pricesRefreshFailed}
-              onPress={() => void doRefresh()}
-            />
+            <LOfflineNotice onRetry={() => void doRefresh()} />
           </View>
         ) : null}
 
@@ -273,11 +268,14 @@ export function AccountsScreen() {
 
         {snapshot.accounts.length === 0 ? (
           <View style={styles.list}>
-            <EmptyState
-              title={dict.wealth.empty}
-              subtitle={dict.wealth.emptyHint}
-              actionLabel={dict.wealth.addAsset}
-              onAction={() => nav.navigate('AddWealthAsset')}
+            <LEmptyState
+              icon={Gem}
+              title="دارایی‌هات رو یه‌جا ببین"
+              body="حساب بانکی، طلا، دلار یا سهام؛ اضافه‌شون کن تا ارزش کل دارایی‌ت هر روز با قیمت روز حساب بشه."
+              primary={{ label: dict.wealth.addAsset, onPress: () => nav.navigate('AddWealthAsset') }}
+              secondary={{ label: 'حساب بانکی', onPress: () => nav.navigate('SettingsAccounts') }}
+              note="قیمت‌ها فقط خونده می‌شن؛ پولت هیچ معامله‌ای انجام نمی‌ده."
+              noteIcon={ShieldCheck}
             />
           </View>
         ) : (
