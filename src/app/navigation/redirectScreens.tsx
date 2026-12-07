@@ -55,10 +55,6 @@ export function RecurringRedirect() {
   return <View />;
 }
 
-export function AssistantRedirect() {
-  return <InsightsRedirect />;
-}
-
 export function NotificationsRedirect() {
   const navigation = useNavigation<Nav>();
   useEffect(() => {

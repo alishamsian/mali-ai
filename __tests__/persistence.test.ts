@@ -1,7 +1,7 @@
 import { emptySnapshot } from '../src/database/schema/snapshot';
 import { ingestIncomingSms } from '../src/features/sms/ingest';
 import { addVerifiedSender } from '../src/features/sms/senders/verified';
-import { answerFinanceQuestion } from '../src/engine/insights/assistant';
+import { askAssistant } from '../src/engine/ai';
 import { fa } from '../src/i18n/fa';
 import { stripSeededDemo } from '../src/database/seed/stripDemo';
 import { DEMO_ACCOUNTS, DEMO_TRANSACTIONS } from '../src/database/seed/demo';
@@ -98,8 +98,9 @@ describe('assistant', () => {
         updatedAt: new Date().toISOString(),
       },
     ];
-    const a = answerFinanceQuestion('این ماه چقدر خرج کردم؟', snapshot, fa.categories);
-    expect(a).toContain('هزینه');
+    const a = askAssistant('این ماه چقدر خرج کردم؟', { snapshot, now: new Date(), labels: fa.categories });
+    expect(a.status).toBe('answered');
+    expect(a.text).toContain('هزینه');
   });
 });
 

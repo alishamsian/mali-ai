@@ -26,6 +26,7 @@ import { LCardHeader, LStatusScrim } from '../../../components/lapis/Lapis';
 import { LEmptyState, LSetupChecklist, type SetupStep } from '../../../components/lapis/LEmptyState';
 import { isGuestFingerprint } from '../../../database/seed/guestPreview';
 import { QuickActions } from '../components/QuickActions';
+import { AskCard } from '../../assistant/components/AskCard';
 import { AppText } from '../../../components/ui/AppText';
 import { MoneyText } from '../../../components/ui/MoneyText';
 import { PressScale } from '../../../components/ui/PressScale';
@@ -640,6 +641,8 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
           onReport={() => navigation.navigate('Analytics', { section: 'recap' })}
           smsCount={reviewCount}
         />
+
+        <AskCard onPress={() => navigation.navigate('Assistant')} />
 
         {showSetup ? (
           <LSetupChecklist title="چند قدم تا یه پولت کامل" steps={setupSteps} style={{ marginHorizontal: 16, marginBottom: 14 }} />

@@ -33,9 +33,9 @@ import { SmsSetupScreen } from '../../features/sms/screens/SmsSetupScreen';
 import { withCanvas } from '../../components/ui/withCanvas';
 import { ObligationsScreen } from '../../features/obligations/screens/ObligationsScreen';
 import { AddObligationScreen } from '../../features/obligations/screens/AddObligationScreen';
+import { AssistantScreen } from '../../features/assistant/screens/AssistantScreen';
 import {
   AnalyticsRedirect,
-  AssistantRedirect,
   CalendarRedirect,
   BudgetsRedirect,
   GoalsRedirect,
@@ -84,7 +84,6 @@ import { setCloudAutoRefresh } from '../../services/supabase/client';
 import { pushWidgetState, watchWidget } from '../../services/widget/widgetState';
 import { checkForUpdate } from '../../services/update/checkForUpdate';
 import { runSmartAlerts, watchSmartAlerts } from '../../services/notifications/smartAlerts';
-import { useCloudAuthLinks } from './useCloudAuthLinks';
 
 const SmsOnboardingCanvas = withCanvas(SmsOnboardingScreen);
 const SmsSenderConfirmCanvas = withCanvas(SmsSenderConfirmScreen);
@@ -160,7 +159,6 @@ function withoutTransientRoutes(state: unknown): unknown {
 }
 
 export function RootNavigator() {
-  useCloudAuthLinks();
   const { stackAnimation } = useAppMotion();
   const completed = useFinanceStore(s => s.snapshot.settings.onboardingCompleted);
   const ingestSms = useFinanceStore(s => s.ingestSms);
@@ -316,7 +314,7 @@ export function RootNavigator() {
           <Stack.Screen name="Recap" component={RecapRedirect} />
           <Stack.Screen name="Calendar" component={CalendarRedirect} />
           <Stack.Screen name="DailyLedger" component={DailyLedgerScreen} />
-          <Stack.Screen name="Assistant" component={AssistantRedirect} />
+          <Stack.Screen name="Assistant" component={AssistantScreen} />
           <Stack.Screen name="AccountProfile" component={ProfileScreen} />
           <Stack.Screen name="Settings" component={SettingsHomeScreen} />
           <Stack.Screen name="SettingsFinancial" component={SettingsFinancialScreen} />
