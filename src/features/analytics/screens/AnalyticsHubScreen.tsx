@@ -18,6 +18,7 @@ import type { MainTabParamList, RootStackParamList } from '../../../app/navigati
 import { t } from '../../../i18n';
 import { toJalaliMonthYear } from '../../../utils/dates/jalali';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
+import { LAPIS_TYPE } from '../../../theme/lapis';
 import { useAppTheme } from '../../../theme/ThemeBridge';
 import { useFinanceStore } from '../../../store/finance/store';
 import { CalendarScreen } from '../../insights/screens/CalendarScreen';
@@ -84,21 +85,13 @@ export function AnalyticsHubScreen({ navigation: _navigation }: { navigation: Na
       gap: th.spacing.sm,
     },
     titleBlock: { flex: 1, alignItems: 'flex-end', gap: 2 },
-    brandTile: {
-      width: 52,
-      height: 52,
-      borderRadius: 16,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    brandGlyph: { fontSize: 28, lineHeight: 40, fontFamily: th.typography.fontFamily.bold },
-    title: { fontSize: 28, textAlign: 'right' },
+    title: { ...LAPIS_TYPE.title, textAlign: 'right' },
     subtitle: { color: c.textMuted, textAlign: 'right' },
     body: { paddingHorizontal: 16, flex: 1, paddingBottom: 8 },
     skeletonWrap: { paddingHorizontal: th.spacing.lg, gap: 12, paddingTop: 4 },
     tabPane: { flex: 1 },
     tabHidden: { display: 'none' as const },
-    monthBtn: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface },
+    monthBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface },
   }));
 
   if (!hydrated) {
@@ -136,11 +129,11 @@ export function AnalyticsHubScreen({ navigation: _navigation }: { navigation: Na
         </View>
         {section !== 'calendar' ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <PressScale onPress={() => setOffset(o => o - 1)} accessibilityRole="button" accessibilityLabel={dict.analyticsHub.v2.lastMonth} style={styles.monthBtn}>
+            <PressScale onPress={() => setOffset(o => o - 1)} accessibilityRole="button" accessibilityLabel={dict.analyticsHub.v2.lastMonth} hitSlop={4} style={styles.monthBtn}>
               <ChevronLeft size={16} color={colors.textMuted} />
             </PressScale>
             <AppText style={{ fontSize: 13, color: colors.textMuted }}>{toJalaliMonthYear(asOf.toISOString())}</AppText>
-            <PressScale onPress={() => setOffset(o => Math.min(0, o + 1))} disabled={offset === 0} accessibilityRole="button" style={[styles.monthBtn, offset === 0 && { opacity: 0.35 }]}>
+            <PressScale onPress={() => setOffset(o => Math.min(0, o + 1))} disabled={offset === 0} accessibilityRole="button" hitSlop={4} style={[styles.monthBtn, offset === 0 && { opacity: 0.35 }]}>
               <ChevronRight size={16} color={colors.textMuted} />
             </PressScale>
           </View>

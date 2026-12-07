@@ -6,7 +6,7 @@ import { AppText } from '../../../components/ui/AppText';
 import { MoneyText } from '../../../components/ui/MoneyText';
 import { categoryIcons } from '../../../components/lists/TransactionRow';
 import { useAppTheme } from '../../../theme/ThemeBridge';
-import { lapisPalette } from '../../../theme/lapis';
+import { LAPIS_RADIUS, lapisPalette, lapisShadow } from '../../../theme/lapis';
 import { interpolate, t } from '../../../i18n';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import { displayUnitLabel, formatCompactToman, formatTomanFromRial } from '../../../utils/currency/money';
@@ -147,14 +147,10 @@ export function MonthSummary({
 
   const card = {
     backgroundColor: p.surface,
-    borderRadius: 22,
-    padding: 14,
+    borderRadius: LAPIS_RADIUS.card,
+    padding: 16,
     marginBottom: 12,
-    shadowColor: '#101840',
-    shadowOpacity: mode === 'light' ? 0.06 : 0,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: mode === 'light' ? 2 : 0,
+    ...lapisShadow(mode),
   } as const;
   const catMax = Math.max(1, ...m.cats.map(c => Math.max(c.rial, c.last)));
   const axis = [1, 10, 20, m.days].map(d => toPersianDigits(d));
@@ -237,7 +233,7 @@ export function MonthSummary({
 
       <View style={card}>
         <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', marginBottom: 4 }}>
-          <AppText style={{ fontSize: 13.5, color: p.ink, fontFamily: 'Vazirmatn-SemiBold' }}>{v.where}</AppText>
+          <AppText style={{ fontSize: 14, lineHeight: 22, color: p.ink, fontFamily: 'Vazirmatn-SemiBold' }}>{v.where}</AppText>
           <AppText style={{ fontSize: 11.5, color: p.muted }}>{v.vsLast}</AppText>
         </View>
         {m.cats.length === 0 ? (
@@ -249,7 +245,7 @@ export function MonthSummary({
             const flat = Math.abs(diff) < Math.max(10_000, c.last * 0.05);
             return (
               <View key={c.id} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: p.line }}>
-                <View style={{ width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: p.expenseSoft }}>
+                <View style={{ width: 36, height: 36, borderRadius: LAPIS_RADIUS.icon, alignItems: 'center', justifyContent: 'center', backgroundColor: p.expenseSoft }}>
                   {Icon ? <Icon size={16} color={p.expense} /> : null}
                 </View>
                 <View style={{ flex: 1, gap: 5 }}>

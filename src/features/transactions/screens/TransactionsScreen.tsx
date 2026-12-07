@@ -1,18 +1,15 @@
 import { SwipeTxRow } from '../../../components/lists/SwipeTxRow';
 import React, { useCallback, useMemo, useState } from 'react';
-import { RefreshControl, TextInput, View } from 'react-native';
+import { RefreshControl, ScrollView, TextInput, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Search, SlidersHorizontal } from 'lucide-react-native';
+import { ChevronDown, Download, Search, SearchX, SlidersHorizontal, X } from 'lucide-react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { NightCanvas } from '../../../components/ui/NightCanvas';
-import { ScreenHeader } from '../../../components/ui/ScreenHeader';
-import { SegmentedControl } from '../../../components/ui/SegmentedControl';
-import { Badge } from '../../../components/ui/Badge';
 import { PressScale } from '../../../components/ui/PressScale';
 import { TransactionRow } from '../../../components/lists/TransactionRow';
-import { Surface } from '../../../components/ui/Surface';
-import { EmptyState } from '../../../components/feedback/EmptyState';
+import { LCard, LChip, LHeader, LIconButton, LStatusScrim, useLapis } from '../../../components/lapis/Lapis';
+import { LAPIS_FONT, LAPIS_RADIUS, LAPIS_TYPE } from '../../../theme/lapis';
 import {
   countActiveFilters,
   DEFAULT_TX_FILTERS,
@@ -21,38 +18,40 @@ import {
 } from '../components/TransactionFilterSheet';
 import { t } from '../../../i18n';
 import { useFinanceStore } from '../../../store/finance/store';
-import { isSameDay } from '../../../utils/dates/jalali';
+import { addJalaliMonths, jalaliDayHeading, jalaliDayKey, toJalaliMonthYear } from '../../../utils/dates/jalali';
 import { financialMonthTransactions } from '../../../engine/insights/monthPeriod';
 import { useReportingDate } from '../../../hooks/useReportingDate';
 import { exportTransactionCsv } from '../../../services/exports/exportTransactionCsv';
 import { isExpenseLike, isIncomeLike, isRefund, isTransferLike } from '../../../engine/insights/analytics';
-import { tomanToRial } from '../../../utils/currency/money';
-import { parseIntegerAmount, toEnglishDigits } from '../../../utils/numbers/digits';
-import { useAppTheme } from '../../../theme/ThemeBridge';
-import { useThemedStyles } from '../../../theme/useThemedStyles';
+import { formatCompactToman, tomanToRial } from '../../../utils/currency/money';
+import { parseIntegerAmount, toEnglishDigits, toPersianDigits } from '../../../utils/numbers/digits';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../../app/navigation/types';
 import type { Transaction } from '../../../types/finance';
 
 const FILTERS = ['all', 'expense', 'income', 'transfer'] as const;
+const FILTER_LABEL = { all: 'همه', expense: 'خرج', income: 'درآمد', transfer: 'انتقال' } as const;
 
 type TxSection = {
   id: string;
   label: string;
+  /** Income minus spending that day; transfers don't count. */
+  netRial: number;
   transactions: Transaction[];
 };
 
-function groupLabel(iso: string, dict: ReturnType<typeof t>['transactions']): string {
-  const now = new Date().toISOString();
-  if (isSameDay(iso, now)) {
-    return dict.today;
+/** Money that came in (+) or went out (−); transfers and refunds-as-transfers are 0. */
+function flowOf(tx: Transaction): number {
+  if (isTransferLike(tx)) {
+    return 0;
   }
-  const y = new Date();
-  y.setDate(y.getDate() - 1);
-  if (isSameDay(iso, y.toISOString())) {
-    return dict.yesterday;
+  if (isIncomeLike(tx)) {
+    return tx.amountRial;
   }
-  return dict.thisWeek;
+  if (isExpenseLike(tx)) {
+    return -tx.amountRial;
+  }
+  return isRefund(tx) ? tx.amountRial : 0;
 }
 
 export function TransactionsScreen({
@@ -63,65 +62,6 @@ export function TransactionsScreen({
   embedded?: boolean;
 }) {
   const insets = useSafeAreaInsets();
-  const { colors } = useAppTheme();
-  const styles = useThemedStyles((c, th) => ({
-    screen: { flex: 1, backgroundColor: 'transparent' },
-    headerWrap: { paddingHorizontal: 20 },
-    search: {
-      marginHorizontal: 20,
-      flexDirection: 'row-reverse',
-      alignItems: 'center',
-      gap: 8,
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surfaceSolid,
-      paddingHorizontal: 12,
-      minHeight: 48,
-      marginBottom: 12,
-    },
-    input: {
-      flex: 1,
-      color: c.text,
-      fontFamily: th.typography.fontFamily.regular,
-      fontSize: 15,
-    },
-    filterBar: {
-      flexDirection: 'row-reverse',
-      alignItems: 'center',
-      gap: 10,
-      paddingHorizontal: 20,
-      marginBottom: 8,
-    },
-    filterToggle: {
-      width: 44,
-      height: 44,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: c.border,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.surfaceSolid,
-    },
-    filterToggleOn: {
-      borderColor: c.primary,
-      backgroundColor: 'rgba(59,232,197,0.1)',
-    },
-    filterBadge: { position: 'absolute' as const, top: 4, left: 4 },
-    group: {
-      marginTop: 18,
-      marginBottom: 8,
-      textAlign: 'right',
-      writingDirection: 'rtl',
-      paddingHorizontal: 4,
-    },
-    sectionCard: {
-      marginBottom: 4,
-      paddingHorizontal: 10,
-      paddingVertical: 2,
-      overflow: 'hidden',
-    },
-  }));
   const snapshot = useFinanceStore(s => s.snapshot);
   const { transactions, settings } = snapshot;
   const now = useReportingDate(transactions);
@@ -133,6 +73,7 @@ export function TransactionsScreen({
   const [advFilters, setAdvFilters] = useState<TransactionFilterState>(DEFAULT_TX_FILTERS);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const dict = t();
+  const { p } = useLapis();
   const activeFilterCount = countActiveFilters(advFilters);
   const { period, accountId, categoryId, minToman, maxToman } = advFilters;
 
@@ -189,48 +130,68 @@ export function TransactionsScreen({
       });
   }, [transactions, settings, now, q, filter, period, accountId, categoryId, minToman, maxToman]);
 
+  const todayKey = jalaliDayKey(new Date());
   const sections = useMemo((): TxSection[] => {
     const out: TxSection[] = [];
     for (const tx of data) {
-      const label = groupLabel(tx.transactionDate, dict.transactions);
+      const key = jalaliDayKey(tx.transactionDate);
       const last = out[out.length - 1];
-      if (last?.label === label) {
+      if (last?.id === key) {
         last.transactions.push(tx);
+        last.netRial += flowOf(tx);
       } else {
-        out.push({ id: `${label}-${tx.id}`, label, transactions: [tx] });
+        out.push({ id: key, label: jalaliDayHeading(key, todayKey), netRial: flowOf(tx), transactions: [tx] });
       }
     }
     return out;
-  }, [data, dict.transactions]);
+  }, [data, todayKey]);
+
+  const totals = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    for (const tx of data) {
+      const f = flowOf(tx);
+      if (f > 0) {
+        income += f;
+      } else {
+        expense -= f;
+      }
+    }
+    return { income, expense };
+  }, [data]);
+
+  const hidden = settings.hideBalances;
+  const periodName =
+    period === 'allTime' ? '' : ` ${toJalaliMonthYear(addJalaliMonths(now.toISOString(), period === 'thisMonth' ? 0 : -1)).split(' ')[0]}`;
+  const accountLabel =
+    accountId === 'all' ? 'همهٔ حساب‌ها' : snapshot.accounts.find(a => a.id === accountId)?.name ?? 'همهٔ حساب‌ها';
 
   const refreshControl = useMemo(
     () => (
       <RefreshControl
         refreshing={refreshing || smsSyncStatus === 'scanning'}
         onRefresh={() => void onRefresh()}
-        tintColor={colors.primary}
-        colors={[colors.primary]}
+        tintColor={p.lapis}
+        colors={[p.lapis]}
         title={dict.sms.syncRefreshing}
-        titleColor={colors.textMuted}
+        titleColor={p.muted}
       />
     ),
-    [
-      refreshing,
-      smsSyncStatus,
-      onRefresh,
-      colors.primary,
-      colors.textMuted,
-      dict.sms.syncRefreshing,
-    ],
+    [refreshing, smsSyncStatus, onRefresh, p.lapis, p.muted, dict.sms.syncRefreshing],
   );
 
   const renderSection = useCallback(
     ({ item }: { item: TxSection }) => (
-      <View>
-        <AppText variant="label" style={styles.group}>
-          {item.label}
-        </AppText>
-        <Surface level="raised" style={styles.sectionCard}>
+      <View style={{ marginTop: 16 }}>
+        <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 6, marginBottom: 8 }}>
+          <AppText style={[LAPIS_TYPE.label, { flex: 1, color: p.text2, fontFamily: LAPIS_FONT.semibold, textAlign: 'right' }]}>{item.label}</AppText>
+          {item.netRial !== 0 && !hidden ? (
+            <AppText style={[LAPIS_TYPE.caption, { color: item.netRial > 0 ? p.positive : p.expense, fontFamily: LAPIS_FONT.semibold }]}>
+              {`${item.netRial > 0 ? '+' : '−'}${formatCompactToman(Math.abs(item.netRial))}`}
+            </AppText>
+          ) : null}
+        </View>
+        <LCard style={{ paddingVertical: 2, paddingHorizontal: 10, overflow: 'hidden' }}>
           {item.transactions.map((tx, index) => (
             <SwipeTxRow key={tx.id} tx={tx}>
               <TransactionRow
@@ -238,72 +199,127 @@ export function TransactionsScreen({
                 compact
                 grouped
                 isLast={index === item.transactions.length - 1}
-                showDate={index === 0}
+                showDate={false}
                 onPress={() => navigation.navigate('TransactionDetails', { id: tx.id })}
               />
             </SwipeTxRow>
           ))}
-        </Surface>
+        </LCard>
       </View>
     ),
-    [navigation, styles.group, styles.sectionCard],
+    [navigation, p, hidden],
   );
+
+  const stat = (label: string, value: string, color: string, divider: boolean) => (
+    <View style={{ flex: 1, alignItems: 'center', borderLeftWidth: divider ? 1 : 0, borderRightWidth: divider ? 1 : 0, borderColor: p.line }}>
+      <AppText numberOfLines={1} style={[LAPIS_TYPE.caption, { alignSelf: 'stretch', textAlign: 'center', color: p.muted }]}>{label}</AppText>
+      <AppText numberOfLines={1} style={[LAPIS_TYPE.heading, { alignSelf: 'stretch', textAlign: 'center', color, fontFamily: LAPIS_FONT.bold }]}>{value}</AppText>
+    </View>
+  );
+
+  const summary = (
+    <LCard style={{ flexDirection: 'row-reverse', paddingVertical: 14, paddingHorizontal: 8, marginTop: 4 }}>
+      {stat(`درآمد${periodName}`, hidden ? '••••' : `+${formatCompactToman(totals.income)}`, p.positive, false)}
+      {stat(`خرج${periodName}`, hidden ? '••••' : `−${formatCompactToman(totals.expense)}`, p.expense, true)}
+      {stat('تعداد', toPersianDigits(data.length), p.ink, false)}
+    </LCard>
+  );
+
+  const empty =
+    transactions.length === 0 ? (
+      <View style={{ alignItems: 'center', paddingTop: 48, gap: 6 }}>
+        <AppText style={[LAPIS_TYPE.heading, { color: p.ink }]}>{dict.transactions.empty}</AppText>
+      </View>
+    ) : (
+      <View style={{ alignItems: 'center', paddingTop: 48, gap: 6 }} testID="transactions-empty">
+        <View style={{ width: 56, height: 56, borderRadius: 18, backgroundColor: p.tile, alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}>
+          <SearchX size={24} color={p.muted} />
+        </View>
+        <AppText style={[LAPIS_TYPE.heading, { color: p.ink }]}>چیزی پیدا نشد</AppText>
+        <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'center' }]}>اسم فروشنده، دسته یا مبلغ رو امتحان کن</AppText>
+      </View>
+    );
 
   return (
     <NightCanvas>
-      <View
-        style={[
-          styles.screen,
-          { paddingTop: insets.top + 8, paddingBottom: embedded ? 108 : insets.bottom },
-        ]}>
-        <View style={styles.headerWrap}>
-          <ScreenHeader
-            title={dict.transactions.title}
-            onBack={embedded ? undefined : () => navigation.goBack()}
-            right={
-              <PressScale
-                onPress={() => void exportTransactionCsv(data, snapshot.accounts)}
-                accessibilityRole="button"
-                accessibilityLabel={dict.csv.filteredExport}>
-                <AppText variant="caption" style={{ color: colors.primary }}>
-                  CSV
-                </AppText>
-              </PressScale>
-            }
-          />
-        </View>
+      <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: embedded ? 108 : insets.bottom }}>
+        <LHeader
+          title={dict.transactions.title}
+          onBack={embedded ? undefined : () => navigation.goBack()}
+          end={
+            <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+              <LIconButton
+                icon={SlidersHorizontal}
+                onPress={() => setFilterSheetOpen(true)}
+                accessibilityLabel="فیلترها"
+                badge={activeFilterCount > 0}
+              />
+              <LIconButton icon={Download} onPress={() => void exportTransactionCsv(data, snapshot.accounts)} accessibilityLabel={dict.csv.filteredExport} />
+            </View>
+          }
+        />
 
-        <View style={styles.search}>
+        <View
+          style={{
+            marginHorizontal: 16,
+            marginTop: 4,
+            flexDirection: 'row-reverse',
+            alignItems: 'center',
+            gap: 8,
+            borderRadius: LAPIS_RADIUS.control,
+            borderWidth: 1,
+            borderColor: p.line2,
+            backgroundColor: p.surface,
+            paddingHorizontal: 14,
+            height: 48,
+          }}>
+          <Search color={p.muted} size={18} />
           <TextInput
             value={q}
             onChangeText={setQ}
-            placeholder={dict.transactions.search}
-            placeholderTextColor={colors.textMuted}
-            style={styles.input}
+            placeholder="فروشنده، دسته یا یادداشت"
+            placeholderTextColor={p.faint}
+            style={{ flex: 1, color: p.ink, fontFamily: LAPIS_FONT.regular, fontSize: 15, paddingVertical: 0 }}
             textAlign="right"
+            accessibilityLabel={dict.transactions.search}
           />
-          <Search color={colors.textMuted} size={18} />
+          {q ? (
+            <PressScale onPress={() => setQ('')} accessibilityRole="button" accessibilityLabel="پاک کردن" hitSlop={10}>
+              <X color={p.muted} size={16} />
+            </PressScale>
+          ) : null}
         </View>
 
-        <View style={styles.filterBar}>
-          <SegmentedControl
-            options={[...FILTERS]}
-            value={filter}
-            onChange={setFilter}
-            labelFor={f => dict.transactions[f]}
-          />
-          <PressScale
-            onPress={() => setFilterSheetOpen(true)}
-            style={[styles.filterToggle, activeFilterCount > 0 && styles.filterToggleOn]}>
-            <SlidersHorizontal
-              color={activeFilterCount > 0 ? colors.primary : colors.textSecondary}
-              size={18}
-            />
-            {activeFilterCount > 0 ? (
-              <Badge label={activeFilterCount} style={styles.filterBadge} />
-            ) : null}
-          </PressScale>
-        </View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0, transform: [{ scaleX: -1 }] }}
+          contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 12 }}>
+          {FILTERS.map(f => (
+            <View key={f} style={{ transform: [{ scaleX: -1 }] }}>
+              <LChip label={FILTER_LABEL[f]} selected={filter === f} onPress={() => setFilter(f)} />
+            </View>
+          ))}
+          <View style={{ transform: [{ scaleX: -1 }] }}>
+            <PressScale
+              onPress={() => setFilterSheetOpen(true)}
+              accessibilityRole="button"
+              style={{
+                flexDirection: 'row-reverse',
+                alignItems: 'center',
+                gap: 4,
+                minHeight: 36,
+                paddingHorizontal: 14,
+                borderRadius: LAPIS_RADIUS.pill,
+                borderWidth: 1,
+                borderColor: accountId === 'all' ? p.line2 : p.lapis,
+                backgroundColor: accountId === 'all' ? p.surface : p.lapisSoft,
+              }}>
+              <AppText style={[LAPIS_TYPE.label, { fontFamily: LAPIS_FONT.semibold, color: accountId === 'all' ? p.ink : p.lapis }]}>{accountLabel}</AppText>
+              <ChevronDown size={14} color={accountId === 'all' ? p.muted : p.lapis} />
+            </PressScale>
+          </View>
+        </ScrollView>
 
         <TransactionFilterSheet
           visible={filterSheetOpen}
@@ -313,31 +329,18 @@ export function TransactionsScreen({
           accounts={snapshot.accounts}
         />
 
-        {sections.length === 0 ? (
-          <View style={{ flex: 1 }}>
-            <FlashList
-              data={[] as TxSection[]}
-              renderItem={() => null}
-              refreshControl={refreshControl}
-              ListEmptyComponent={<EmptyState title={dict.transactions.empty} />}
-              contentContainerStyle={{
-                paddingHorizontal: 20,
-                paddingBottom: embedded ? 24 : 40,
-                flexGrow: 1,
-              }}
-            />
-          </View>
-        ) : (
-          <FlashList
-            data={sections}
-            keyExtractor={(item: TxSection) => item.id}
-            refreshControl={refreshControl}
-            renderItem={renderSection}
-            drawDistance={250}
-            contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: embedded ? 24 : 40 }}
-          />
-        )}
+        <FlashList
+          data={sections}
+          keyExtractor={(item: TxSection) => item.id}
+          refreshControl={refreshControl}
+          renderItem={renderSection}
+          ListHeaderComponent={transactions.length ? summary : null}
+          ListEmptyComponent={empty}
+          drawDistance={250}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: embedded ? 24 : 40 }}
+        />
       </View>
+      <LStatusScrim />
     </NightCanvas>
   );
 }

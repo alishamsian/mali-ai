@@ -184,3 +184,12 @@ export function jalaliFullLabel(key: string): string {
     dayjs(isoForJalaliDayKey(key)).calendar('jalali').locale('fa').format('dddd D MMMM YYYY'),
   );
 }
+
+/** Day heading for grouped lists: «امروز — ۱۵ آذر», «دیروز — …», «جمعه — ۱۰ آذر» (year added when it differs). */
+export function jalaliDayHeading(key: string, todayKey: string): string {
+  const d = dayjs(isoForJalaliDayKey(key)).calendar('jalali').locale('fa');
+  const sameYear = key.slice(0, 4) === todayKey.slice(0, 4);
+  const date = toPersianDigits(d.format(sameYear ? 'D MMMM' : 'D MMMM YYYY'));
+  const lead = key === todayKey ? 'امروز' : key === shiftJalaliDayKey(todayKey, -1) ? 'دیروز' : d.format('dddd');
+  return `${lead} — ${date}`;
+}

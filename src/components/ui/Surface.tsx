@@ -1,9 +1,11 @@
 import React from 'react';
 import { View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
-import { useThemedStyles } from '../../theme/useThemedStyles';
+import { useLapis } from '../lapis/Lapis';
+import { LAPIS_RADIUS, lapisCard } from '../../theme/lapis';
 
 type SurfaceLevel = 'base' | 'raised' | 'interactive' | 'glass';
 
+/** Raised surfaces are the «لاجورد» card; `interactive` is a flat tile for rows and inputs. */
 export function Surface({
   level = 'raised',
   padded = false,
@@ -15,36 +17,13 @@ export function Surface({
   padded?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  const styles = useThemedStyles((c, th) => ({
-    base: {
-      backgroundColor: c.glass,
-      borderRadius: th.radii.lg,
-      borderWidth: 1,
-      borderColor: c.glassBorder,
-    },
-    raised: {
-      backgroundColor: c.glassStrong,
-      borderRadius: th.radii.lg,
-      borderWidth: 1,
-      borderColor: c.glassBorder,
-    },
-    interactive: {
-      backgroundColor: c.glassStrong,
-      borderRadius: th.radii.md,
-      borderWidth: 1,
-      borderColor: c.glassBorder,
-    },
-    glass: {
-      backgroundColor: c.glass,
-      borderRadius: th.radii.lg,
-      borderWidth: 1,
-      borderColor: c.glassBorder,
-    },
-    pad: { padding: th.spacing.lg },
-  }));
-
+  const { p, mode } = useLapis();
+  const look =
+    level === 'interactive'
+      ? { backgroundColor: p.tile, borderRadius: LAPIS_RADIUS.tile }
+      : { ...lapisCard(mode), padding: 0 };
   return (
-    <View style={[styles[level], padded && styles.pad, style]} {...rest}>
+    <View style={[look, padded && { padding: 16 }, style]} {...rest}>
       {children}
     </View>
   );

@@ -1,4 +1,4 @@
-import { groupThousands, toPersianDigits } from '../numbers/digits';
+import { PERSIAN_THOUSANDS, groupThousands, toPersianDigits } from '../numbers/digits';
 
 /** Internal money is always integer Rials. */
 export const RIALS_PER_TOMAN = 10;
@@ -49,8 +49,10 @@ export function formatTomanFromRial(
   const currency = options?.displayCurrency ?? displayCurrencyPreference;
   const amount = currency === 'IRR' ? Math.trunc(rial) : rialToToman(rial);
   const sign = options?.sign ? (amount > 0 ? '+' : amount < 0 ? '−' : '') : '';
-  const grouped = groupThousands(Math.abs(amount));
-  const digits = options?.persian === false ? grouped : toPersianDigits(grouped);
+  const digits =
+    options?.persian === false
+      ? groupThousands(Math.abs(amount))
+      : toPersianDigits(groupThousands(Math.abs(amount), PERSIAN_THOUSANDS));
   // Inside Persian text a leading +/− drifts to the far side («۸,۰۸۹,۰۰۰+»); an LTR
   // isolate keeps it on the number.
   return sign ? `\u2066${sign}${digits}\u2069` : digits;

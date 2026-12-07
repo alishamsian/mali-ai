@@ -77,7 +77,7 @@ function showHome() {
 test('the hero opens the budget, key figures open their screens, search is one tap away', () => {
   showHome();
   fireEvent.press(screen.getByLabelText(fa.home.setBudget));
-  expect(mockNavigation.navigate).toHaveBeenLastCalledWith('Budgets');
+  expect(mockNavigation.navigate).toHaveBeenLastCalledWith('Plan', { section: 'budgets' });
   fireEvent.press(screen.getByLabelText(fa.home.openWealth));
   expect(mockNavigation.navigate).toHaveBeenLastCalledWith('Vault');
   fireEvent.press(screen.getByLabelText(fa.search.a11y));

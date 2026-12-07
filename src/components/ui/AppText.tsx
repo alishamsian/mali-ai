@@ -36,19 +36,19 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: theme.typography.fontFamily.semibold,
-    fontSize: theme.typography.size.title,
+    fontSize: 20,
     writingDirection: 'rtl',
     textAlign: 'right',
   },
   body: {
     fontFamily: theme.typography.fontFamily.regular,
-    fontSize: theme.typography.size.body,
+    fontSize: 14,
     writingDirection: 'rtl',
     textAlign: 'right',
   },
   caption: {
     fontFamily: theme.typography.fontFamily.regular,
-    fontSize: theme.typography.size.sm,
+    fontSize: 12,
     writingDirection: 'rtl',
     textAlign: 'right',
   },
@@ -59,8 +59,8 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   kicker: {
-    fontFamily: theme.typography.fontFamily.medium,
-    fontSize: 11,
+    fontFamily: theme.typography.fontFamily.semibold,
+    fontSize: 12,
     writingDirection: 'rtl',
     textAlign: 'right',
   },
@@ -68,19 +68,20 @@ const styles = StyleSheet.create({
 
 function colorForVariant(
   variant: Variant,
-  colors: { text: string; textSecondary: string },
-  filament: string,
+  colors: { text: string; textSecondary: string; textMuted: string },
+  _filament: string,
 ): string {
   if (variant === 'caption' || variant === 'label') {
     return colors.textSecondary;
   }
   if (variant === 'kicker') {
-    return filament;
+    // «لاجورد»: section labels are quiet muted text everywhere, never an accent.
+    return colors.textMuted;
   }
   return colors.text;
 }
 
-const MAX_FONT_SCALE = 1.35;
+const MAX_FONT_SCALE = 1.3;
 
 export function AppText({
   variant = 'body',

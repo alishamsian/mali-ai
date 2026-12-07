@@ -1,12 +1,11 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Plus } from 'lucide-react-native';
 import { useAppTheme } from '../../../theme/ThemeBridge';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
-import { AppText } from '../../../components/ui/AppText';
 import { EmptyState } from '../../../components/feedback/EmptyState';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
 import { NightCanvas } from '../../../components/ui/NightCanvas';
@@ -23,14 +22,12 @@ import {
   summarizeWealth,
 } from '../engine/portfolio';
 import { supportsLivePrice } from '../pricing/symbols';
-import { AllocationTargetCard } from '../components/AllocationTargetCard';
+import { AllocationTargetCard, pickAllocationTarget } from '../components/AllocationTargetCard';
 import { RANGES } from '../components/NetWorthHero';
+import { AccountsList, DebtsRow, InvestmentsList, MarketCard, marketQuotes } from '../components/WealthLists';
+import { LHeader, LIconButton, LLink, LStatusScrim } from '../../../components/lapis/Lapis';
 import {
   AllocationBar,
-  BankWallet,
-  CashRow,
-  DebtsCard,
-  InvestmentTiles,
   VaultHero,
 } from '../components/VaultParts';
 import type { FinancialAccount } from '../../../types/finance';
@@ -47,144 +44,16 @@ export function AccountsScreen() {
   const snapshot = useFinanceStore(s => s.snapshot);
   const hydrated = useFinanceStore(s => s.hydrated);
   const refreshWealthPrices = useFinanceStore(s => s.refreshWealthPrices);
-  const { colors, mode, accent } = useAppTheme();
-  const isLight = mode === 'light';
-  const chipBg = isLight ? 'rgba(8,13,16,0.04)' : 'rgba(255,255,255,0.04)';
-  const panelBg = isLight ? colors.glass : 'rgba(255,255,255,0.035)';
+  const { colors } = useAppTheme();
 
   const [refreshing, setRefreshing] = useState(false);
   /** Only a pull shows the spinner; the 2-minute background price refresh stays quiet. */
   const [pulling, setPulling] = useState(false);
   const [priceError, setPriceError] = useState(false);
 
-  const styles = useThemedStyles((c, th) => ({
+  const styles = useThemedStyles(() => ({
     screen: { flex: 1, backgroundColor: 'transparent' },
     skeletonWrap: { paddingHorizontal: 16, gap: 12, paddingTop: 8 },
-    topBar: {
-      flexDirection: 'row-reverse',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingHorizontal: 16,
-      marginBottom: 8,
-      gap: 12,
-    },
-    screenTitle: {
-      flex: 1,
-      fontSize: 22,
-      fontFamily: th.typography.fontFamily.semibold,
-      color: c.text,
-      textAlign: 'right',
-    },
-    screenSubtitle: {
-      textAlign: 'right' as const,
-      paddingHorizontal: 16,
-      marginBottom: 6,
-      color: c.textMuted,
-    },
-    addBtn: {
-      flexDirection: 'row-reverse',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      borderRadius: 14,
-      borderWidth: 1,
-    },
-    addBtnText: { fontSize: 13, textAlign: 'center' },
-    refreshRow: {
-      flexDirection: 'row',
-      justifyContent: 'flex-end',
-      paddingHorizontal: 16,
-      marginBottom: 10,
-    },
-    perfRow: {
-      flexDirection: 'row-reverse',
-      gap: 10,
-      paddingHorizontal: 16,
-      marginBottom: 14,
-    },
-    perfCard: {
-      flex: 1,
-      borderRadius: 16,
-      padding: 12,
-      backgroundColor: panelBg,
-      borderWidth: 1,
-      borderColor: isLight ? c.glassBorder : c.border,
-      alignItems: 'center',
-    },
-    perfLabel: {
-      fontSize: 11,
-      color: c.textMuted,
-      marginBottom: 4,
-      textAlign: 'center',
-    },
-    perfValue: {
-      fontSize: 13,
-      fontFamily: th.typography.fontFamily.semibold,
-      color: c.text,
-      textAlign: 'center',
-      writingDirection: 'ltr',
-    },
-    listHeader: { paddingHorizontal: 16, marginBottom: 8, marginTop: 4 },
-    listTitle: {
-      textAlign: 'right',
-      alignSelf: 'stretch',
-      fontFamily: th.typography.fontFamily.semibold,
-      fontSize: 16,
-      color: c.text,
-      marginBottom: 2,
-    },
-    listHint: {
-      textAlign: 'right',
-      alignSelf: 'stretch',
-      fontSize: 12,
-      color: c.textMuted,
-      marginBottom: 10,
-    },
-    search: {
-      minHeight: 44,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: c.border,
-      paddingHorizontal: 14,
-      color: c.text,
-      backgroundColor: chipBg,
-    },
-    classFilters: {
-      paddingHorizontal: 16,
-      gap: 6,
-      paddingBottom: 8,
-      flexDirection: 'row-reverse',
-    },
-    classChip: {
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: chipBg,
-    },
-    classChipText: { fontSize: 11, color: c.text, textAlign: 'center' },
-    controls: { flexDirection: 'row-reverse', justifyContent: 'space-between', marginBottom: 8 },
-    sortRow: {
-      flexDirection: 'row-reverse',
-      flexWrap: 'wrap',
-      gap: 6,
-      paddingHorizontal: 16,
-      marginBottom: 8,
-    },
-    sortChip: {
-      paddingHorizontal: 8,
-      paddingVertical: 5,
-      borderRadius: 8,
-      backgroundColor: chipBg,
-    },
-    sortOn: {
-      backgroundColor: isLight ? c.primary : accent.primaryGlow,
-      borderWidth: 1,
-      borderColor: c.primary,
-    },
-    sortText: { fontSize: 11, color: c.textMuted, textAlign: 'center' },
     list: { paddingHorizontal: 16, marginTop: 4 },
   }));
 
@@ -242,6 +111,10 @@ export function AccountsScreen() {
     return { own: top(own), owed: top(owed), debt: top(debt) };
   }, [snapshot.accounts, snapshot.installmentPlans, snapshot.debts, snapshot.cheques, snapshot.settings.calendar]);
   const slices = useMemo(() => buildAllocation(snapshot.accounts, 'all'), [snapshot.accounts]);
+  const quotes = useMemo(
+    () => marketQuotes(snapshot.accounts, snapshot.settings.usdRateRial),
+    [snapshot.accounts, snapshot.settings.usdRateRial],
+  );
   const groups = useMemo(() => {
     const byValue = [...snapshot.accounts].sort((x, y) => y.balanceRial - x.balanceRial);
     return {
@@ -348,38 +221,11 @@ export function AccountsScreen() {
             colors={[colors.primary]}
           />
         }>
-        <View style={styles.topBar}>
-          <AppText style={styles.screenTitle}>{dict.vault.title}</AppText>
-          <Pressable
-            style={[
-              styles.addBtn,
-              {
-                backgroundColor: isLight ? colors.primary : accent.primaryGlow,
-                borderColor: colors.primary,
-              },
-            ]}
-            onPress={() => nav.navigate('AddWealthAsset')}>
-            <Plus size={16} color={isLight ? colors.onPrimary : colors.primary} strokeWidth={2.4} />
-            <AppText
-              style={[styles.addBtnText, { color: isLight ? colors.onPrimary : colors.primary }]}>
-              {dict.wealth.addAsset}
-            </AppText>
-          </Pressable>
-        </View>
-        <AppText variant="caption" style={styles.screenSubtitle}>
-          {dict.vault.subtitle}
-        </AppText>
-        {hasLiveHoldings ? (
-          <Pressable onPress={() => void doRefresh()} style={styles.refreshRow}>
-            <AppText variant="caption" style={{ color: colors.primary, textAlign: 'right' }}>
-              {refreshing
-                ? dict.wealth.pricesRefreshing
-                : lastPriceAt
-                ? interpolate(dict.wealth.pricesUpdatedAt, { time: toTimeLabel(lastPriceAt) })
-                : dict.wealth.pricesRefresh}
-            </AppText>
-          </Pressable>
-        ) : null}
+        <LHeader
+          title={dict.vault.title}
+          subtitle={dict.vault.subtitle}
+          end={<LIconButton icon={Plus} kind="primary" onPress={() => nav.navigate('AddWealthAsset')} accessibilityLabel={dict.wealth.addAsset} testID="wealth-add" />}
+        />
 
         {priceError ? (
           <View style={{ paddingHorizontal: 16, marginBottom: 10 }}>
@@ -402,6 +248,29 @@ export function AccountsScreen() {
           hidden={hidden}
         />
 
+        {slices.length > 1 ? (
+          <AllocationBar
+            slices={slices}
+            hidden={hidden}
+            end={<LLink label="ترکیب هدف" onPress={() => pickAllocationTarget(Boolean(snapshot.settings.allocationTargets))} />}
+          />
+        ) : null}
+
+        <MarketCard
+          quotes={quotes}
+          updatedLabel={
+            refreshing
+              ? dict.wealth.pricesRefreshing
+              : lastPriceAt
+              ? interpolate(dict.wealth.pricesUpdatedAt, { time: toTimeLabel(lastPriceAt) })
+              : undefined
+          }
+          onAlerts={() => nav.navigate('SettingsPrices')}
+          onRefresh={hasLiveHoldings ? () => void doRefresh() : undefined}
+        />
+
+        <InflationCard hidden={hidden} />
+
         {snapshot.accounts.length === 0 ? (
           <View style={styles.list}>
             <EmptyState
@@ -413,43 +282,33 @@ export function AccountsScreen() {
           </View>
         ) : (
           <>
-            <BankWallet
-              accounts={groups.banks}
-              sms={smsLabel}
+            <AccountsList
+              accounts={[...groups.banks, ...groups.cash]}
+              sub={acc => smsLabel(acc, resolveAssetClass(acc) === 'cash')}
               hidden={hidden}
               onOpen={id => nav.navigate('AssetDetail', { id })}
             />
-            {groups.cash.map(acc => (
-              <CashRow
-                key={acc.id}
-                account={acc}
-                sub={smsLabel(acc, true)}
-                hidden={hidden}
-                onPress={() => nav.navigate('AssetDetail', { id: acc.id })}
-              />
-            ))}
-            <InvestmentTiles
+            <InvestmentsList
               accounts={groups.investments}
               hidden={hidden}
               onOpen={id => nav.navigate('AssetDetail', { id })}
-              onAdd={() => nav.navigate('AddWealthAsset')}
             />
           </>
         )}
 
-        {slices.length > 1 ? <AllocationBar slices={slices} hidden={hidden} /> : null}
-        <View style={{ marginTop: 12 }}>
-          <AllocationTargetCard />
-        </View>
-        <DebtsCard
+        <DebtsRow
           owedRial={summary.owedRial ?? 0}
           owedToMeRial={summary.owedToMeRial ?? 0}
           hidden={hidden}
           onPress={() => nav.navigate('Obligations')}
         />
-
-        <InflationCard hidden={hidden} />
+        {snapshot.settings.allocationTargets ? (
+          <View style={{ marginTop: 12 }}>
+            <AllocationTargetCard />
+          </View>
+        ) : null}
       </ScrollView>
+      <LStatusScrim />
     </NightCanvas>
   );
 }

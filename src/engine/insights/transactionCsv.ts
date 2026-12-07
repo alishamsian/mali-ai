@@ -12,6 +12,7 @@ function csvText(value: string): string {
 export function transactionsToCsv(
   transactions: Transaction[],
   accounts: Pick<FinancialAccount, 'id' | 'name'>[] = [],
+  options: { notes?: boolean } = {},
 ): string {
   const names = new Map(accounts.map(account => [account.id, account.name]));
   const rows = [...transactions]
@@ -28,6 +29,8 @@ export function transactionsToCsv(
       csvText(tx.id),
       csvText(tx.accountId),
       csvText(names.get(tx.accountId) ?? ''),
+      ...(options.notes ? [csvText(tx.notes ?? '')] : []),
     ].join(','));
-  return `\uFEFF${[COLUMNS, ...rows].join('\r\n')}\r\n`;
+  const header = options.notes ? `${COLUMNS},notes` : COLUMNS;
+  return `\uFEFF${[header, ...rows].join('\r\n')}\r\n`;
 }

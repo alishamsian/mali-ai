@@ -14,6 +14,27 @@ import { allocationVsTarget, PRESETS, type TargetPreset } from '../engine/target
 /** Drift under this many points counts as on target. */
 const TOLERANCE_PCT = 3;
 
+/** Lets the user choose (or clear) the target mix the Vault compares against. */
+export function pickAllocationTarget(hasTargets: boolean) {
+  const dict = t().wealth;
+  appAlert(dict.targetsPick, dict.targetsHint, [
+    ...(Object.keys(PRESETS) as TargetPreset[]).map(preset => ({
+      text: dict.presets[preset],
+      onPress: () => useFinanceStore.getState().updateSettings({ allocationTargets: PRESETS[preset] }),
+    })),
+    ...(hasTargets
+      ? [
+          {
+            text: dict.targetsClear,
+            style: 'destructive' as const,
+            onPress: () => useFinanceStore.getState().updateSettings({ allocationTargets: undefined }),
+          },
+        ]
+      : []),
+    { text: t().common.cancel, style: 'cancel' as const },
+  ]);
+}
+
 /** Current mix per bucket against a chosen target preset, with how far each one drifts. */
 export function AllocationTargetCard({ embedded = false }: { embedded?: boolean }) {
   const { colors } = useAppTheme();
@@ -69,25 +90,7 @@ export function AllocationTargetCard({ embedded = false }: { embedded?: boolean 
     },
   }));
 
-  const pick = () =>
-    appAlert(dict.targetsPick, dict.targetsHint, [
-      ...(Object.keys(PRESETS) as TargetPreset[]).map(preset => ({
-        text: dict.presets[preset],
-        onPress: () =>
-          useFinanceStore.getState().updateSettings({ allocationTargets: PRESETS[preset] }),
-      })),
-      ...(targets
-        ? [
-            {
-              text: dict.targetsClear,
-              style: 'destructive' as const,
-              onPress: () =>
-                useFinanceStore.getState().updateSettings({ allocationTargets: undefined }),
-            },
-          ]
-        : []),
-      { text: t().common.cancel, style: 'cancel' as const },
-    ]);
+  const pick = () => pickAllocationTarget(Boolean(targets));
 
   return (
     <GlassPanel radius={28} style={[styles.panel, embedded && styles.embedded]}>

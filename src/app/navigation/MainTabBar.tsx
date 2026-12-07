@@ -1,25 +1,29 @@
-import { lapisPalette } from '../../theme/lapis';
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CalendarDays, Home, Landmark, PieChart, Plus } from 'lucide-react-native';
+import { CalendarDays, Home, Plus, Target, Wallet } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { AppText } from '../../components/ui/AppText';
 import { PressScale } from '../../components/ui/PressScale';
-import { useAppTheme } from '../../theme/ThemeBridge';
-import { useThemedStyles } from '../../theme/useThemedStyles';
+import { useLapis } from '../../components/lapis/Lapis';
+import { LAPIS_FONT, lapisRaised } from '../../theme/lapis';
+import { hapticTap } from '../../utils/haptics';
 import { t } from '../../i18n';
 
-type TabId = 'Home' | 'Daily' | 'Vault' | 'Analytics';
+type TabId = 'Home' | 'Daily' | 'Plan' | 'Vault';
 
 const TAB_META: Record<TabId, { label: () => string; Icon: LucideIcon }> = {
   Home: { label: () => t().nav.home, Icon: Home },
   Daily: { label: () => t().nav.daily, Icon: CalendarDays },
-  Vault: { label: () => t().nav.vault, Icon: Landmark },
-  Analytics: { label: () => t().nav.analytics, Icon: PieChart },
+  Plan: { label: () => t().nav.plan, Icon: Target },
+  Vault: { label: () => t().nav.vault, Icon: Wallet },
 };
 
+/**
+ * Floating tab bar: four tabs around the brand «+». The active tab is drawn in lapis
+ * (icon and label); long-pressing «+» opens voice entry.
+ */
 export function MainTabBar({
   state,
   navigation,
@@ -32,73 +36,7 @@ export function MainTabBar({
 }) {
   const insets = useSafeAreaInsets();
   const dict = t();
-  const { colors, mode } = useAppTheme();
-  const lapis = lapisPalette(mode);
-  const styles = useThemedStyles((c, th) => ({
-    shell: {
-      position: 'absolute' as const,
-      left: 20,
-      right: 20,
-    },
-    bar: {
-      flexDirection: 'row-reverse' as const,
-      alignItems: 'center' as const,
-      minHeight: 60,
-      borderRadius: 27,
-      borderWidth: 1,
-      borderColor: c.glassBorder,
-      backgroundColor: mode === 'light' ? 'rgba(255,255,255,0.9)' : c.surfaceSolid,
-      paddingHorizontal: 6,
-      paddingVertical: 6,
-      shadowColor: mode === 'light' ? '#28405A' : '#000',
-      shadowOpacity: mode === 'light' ? 0.08 : 0.28,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: mode === 'light' ? 0 : 12,
-    },
-    tab: {
-      flex: 1,
-      alignItems: 'center' as const,
-      justifyContent: 'center' as const,
-      gap: 3,
-      minHeight: 50,
-      borderRadius: 18,
-      paddingHorizontal: 4,
-    },
-    tabOn: {},
-    iconWrap: {
-      width: 40,
-      height: 32,
-      borderRadius: 12,
-      overflow: 'hidden' as const,
-      alignItems: 'center' as const,
-      justifyContent: 'center' as const,
-    },
-    label: {
-      fontSize: 10,
-      fontFamily: th.typography.fontFamily.medium,
-      textAlign: 'center' as const,
-    },
-    fabSlot: {
-      width: 58,
-      alignItems: 'center' as const,
-      justifyContent: 'center' as const,
-      marginHorizontal: 2,
-    },
-    fab: {
-      width: 46,
-      height: 46,
-      borderRadius: 23,
-      alignItems: 'center' as const,
-      justifyContent: 'center' as const,
-      marginTop: 0,
-      shadowOpacity: 0.12,
-      shadowRadius: 6,
-      shadowOffset: { width: 0, height: 4 },
-      elevation: 6,
-    },
-  }));
-
+  const { p, mode } = useLapis();
   const activeRoute = state.routes[state.index]?.name;
 
   const jump = (name: TabId) => {
@@ -106,12 +44,9 @@ export function MainTabBar({
     if (index < 0) {
       return;
     }
-    const event = navigation.emit({
-      type: 'tabPress',
-      target: state.routes[index].key,
-      canPreventDefault: true,
-    });
+    const event = navigation.emit({ type: 'tabPress', target: state.routes[index].key, canPreventDefault: true });
     if (!event.defaultPrevented && state.index !== index) {
+      hapticTap();
       navigation.navigate(name);
     }
   };
@@ -119,22 +54,18 @@ export function MainTabBar({
   const renderTab = (name: TabId) => {
     const focused = activeRoute === name;
     const meta = TAB_META[name];
-    const color = focused ? colors.text : colors.textMuted;
+    const color = focused ? p.lapis : p.muted;
     return (
       <Pressable
         key={name}
         onPress={() => jump(name)}
-        style={[styles.tab, focused && styles.tabOn]}
-        accessibilityRole="button"
+        testID={`tab-${name}`}
+        style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, minHeight: 52 }}
+        accessibilityRole="tab"
+        accessibilityLabel={meta.label()}
         accessibilityState={{ selected: focused }}>
-        <View style={[styles.iconWrap, focused && { backgroundColor: lapis.lapis }]}>
-          <meta.Icon
-            color={focused ? '#FFFFFF' : color}
-            size={20}
-            strokeWidth={focused ? 2.2 : 1.8}
-          />
-        </View>
-        <AppText style={[styles.label, { color }]} numberOfLines={1}>
+        <meta.Icon color={color} size={22} strokeWidth={focused ? 2.2 : 1.8} />
+        <AppText style={{ fontSize: 11, lineHeight: 16, fontFamily: focused ? LAPIS_FONT.semibold : LAPIS_FONT.medium, color }} numberOfLines={1}>
           {meta.label()}
         </AppText>
       </Pressable>
@@ -142,22 +73,42 @@ export function MainTabBar({
   };
 
   return (
-    <View style={[styles.shell, { bottom: Math.max(insets.bottom, 10) }]} pointerEvents="box-none">
-      <View style={styles.bar}>
+    <View style={{ position: 'absolute', left: 16, right: 16, bottom: Math.max(insets.bottom, 10) }} pointerEvents="box-none">
+      <View
+        style={{
+          flexDirection: 'row-reverse',
+          alignItems: 'center',
+          minHeight: 64,
+          borderRadius: 24,
+          backgroundColor: p.surface,
+          borderWidth: mode === 'dark' ? 1 : 0,
+          borderColor: p.line,
+          paddingHorizontal: 6,
+          shadowColor: '#101840',
+          shadowOpacity: mode === 'light' ? 0.1 : 0,
+          shadowRadius: 20,
+          shadowOffset: { width: 0, height: 8 },
+          elevation: mode === 'light' ? 10 : 0,
+        }}>
         {renderTab('Home')}
         {renderTab('Daily')}
-        <View style={styles.fabSlot}>
+        <View style={{ width: 64, alignItems: 'center', justifyContent: 'center' }}>
           <PressScale
+            testID="tab-add"
+            accessibilityRole="button"
             accessibilityLabel={dict.a11y.addTransaction}
             accessibilityHint={onVoice ? dict.voiceEntry.a11yMic : undefined}
-            onPress={onAdd}
+            onPress={() => {
+              hapticTap();
+              onAdd();
+            }}
             onLongPress={onVoice}
-            style={[styles.fab, { backgroundColor: lapis.lapis, shadowColor: lapis.lapis }]}>
-            <Plus color="#FFFFFF" size={24} strokeWidth={2.6} />
+            style={[{ width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: p.lapis }, lapisRaised(mode)]}>
+            <Plus color="#FFFFFF" size={26} strokeWidth={2.6} />
           </PressScale>
         </View>
+        {renderTab('Plan')}
         {renderTab('Vault')}
-        {renderTab('Analytics')}
       </View>
     </View>
   );

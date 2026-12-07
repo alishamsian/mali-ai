@@ -42,6 +42,7 @@ export function MoneyText({
     <Text
       numberOfLines={1}
       adjustsFontSizeToFit
+      maxFontSizeMultiplier={1.15}
       minimumFontScale={minFontScale}
       ellipsizeMode="clip"
       style={compactText([

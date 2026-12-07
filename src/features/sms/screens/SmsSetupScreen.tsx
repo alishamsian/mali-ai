@@ -38,7 +38,7 @@ import { hasDedicatedSmsParser } from '../pipeline/run';
 type Phase = 'intro' | 'denied' | 'scanning' | 'detectError' | 'pick' | 'none' | 'importing' | 'paused' | 'importError' | 'done';
 type Props = NativeStackScreenProps<RootStackParamList, 'SmsSetup'>;
 
-const fa = (n: number) => toPersianDigits(n.toLocaleString('en-US'));
+const fa = (n: number) => toPersianDigits(n.toLocaleString('en-US').replace(/,/g, '\u066C'));
 
 /**
  * First-run SMS setup in one place: permission, automatic bank detection from the

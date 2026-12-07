@@ -8,6 +8,7 @@ import { BudgetsPanel } from './BudgetsPanel';
 
 jest.mock('@react-navigation/native', () => ({
   useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]),
+  useNavigation: () => ({ navigate: jest.fn() }),
 }));
 
 test('the monthly remainder includes spending in categories without their own limit', () => {
@@ -36,9 +37,10 @@ test('the monthly remainder includes spending in categories without their own li
   useFinanceStore.setState({ snapshot: data });
   const view = render(<BudgetsPanel />);
   try {
-    expect(screen.getByText('۴۰٪')).toBeTruthy();
-    expect(screen.getByText(formatCompactToman(6_000_000))).toBeTruthy();
-    expect(screen.getByText('۱۰٪')).toBeTruthy();
+    // 10M limit − (1M food + 3M unbudgeted) leaves 6M for the month…
+    expect(screen.getByText(new RegExp(`${formatCompactToman(6_000_000)} مانده از`))).toBeTruthy();
+    // …while the food row only counts its own 1M.
+    expect(screen.getByText(`${formatCompactToman(9_000_000)} مانده`)).toBeTruthy();
   } finally {
     view.unmount();
     useFinanceStore.setState({ snapshot: previous });

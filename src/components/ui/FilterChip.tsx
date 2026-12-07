@@ -1,49 +1,19 @@
 import React from 'react';
-import { useThemedStyles } from '../../theme/useThemedStyles';
 import { AppText } from './AppText';
 import { PressScale } from './PressScale';
+import { useLapis } from '../lapis/Lapis';
+import { LAPIS_FONT, LAPIS_RADIUS } from '../../theme/lapis';
 
-export function FilterChip({
-  label,
-  active,
-  onPress,
-}: {
-  label: string;
-  active?: boolean;
-  onPress: () => void;
-}) {
-  // Glass daylight: frosted chip, ink when selected; dark theme keeps the accent glow.
-  const styles = useThemedStyles((colors, theme) => {
-    const glass = theme.mode === 'light';
-    return {
-      chip: {
-        paddingHorizontal: 14,
-        minHeight: glass ? 40 : 36,
-        borderRadius: glass ? 999 : 18,
-        borderWidth: 1,
-        borderColor: glass ? colors.glassBorder : colors.border,
-        backgroundColor: glass ? colors.glassStrong : theme.palette.surfaceSolid,
-        justifyContent: 'center',
-      },
-      chipOn: {
-        borderColor: glass ? colors.text : colors.primary,
-        backgroundColor: glass ? colors.text : theme.palette.primaryGlow,
-      },
-      text: { color: glass ? colors.text : undefined },
-      textOn: {
-        color: glass ? colors.onPrimary : colors.primary,
-        fontFamily: theme.typography.fontFamily.medium,
-      },
-    };
-  });
-
+/** «لاجورد» filter chip: tile when idle, ink when selected (same rule as tabs and days). */
+export function FilterChip({ label, active, onPress }: { label: string; active?: boolean; onPress: () => void }) {
+  const { p } = useLapis();
   return (
     <PressScale
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: Boolean(active) }}
-      style={[styles.chip, active && styles.chipOn]}>
-      <AppText variant="caption" style={active ? styles.textOn : styles.text}>
+      style={{ paddingHorizontal: 14, minHeight: 36, borderRadius: LAPIS_RADIUS.pill, justifyContent: 'center', backgroundColor: active ? p.ink : p.tile }}>
+      <AppText style={{ fontSize: 12.5, fontFamily: active ? LAPIS_FONT.semibold : LAPIS_FONT.regular, color: active ? p.surface : p.text2 }}>
         {label}
       </AppText>
     </PressScale>

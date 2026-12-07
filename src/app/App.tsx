@@ -12,6 +12,7 @@ import { useFinanceStore } from '../store/finance/store';
 import { ThemeBridge, useAppTheme } from '../theme/ThemeBridge';
 import { typography } from '../theme/typography';
 import { t } from '../i18n';
+import { startCategoryLookSync } from '../features/categories/categoryLook';
 
 const queryClient = new QueryClient();
 
@@ -42,6 +43,7 @@ function configurePersianLayout() {
 }
 
 configurePersianLayout();
+startCategoryLookSync();
 
 /** پس‌زمینه تم‌آگاه — بدون ریمونت children */
 function ThemeRoot({ children }: { children: React.ReactNode }) {

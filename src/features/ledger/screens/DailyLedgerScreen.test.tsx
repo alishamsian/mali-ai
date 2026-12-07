@@ -94,13 +94,12 @@ test('one entry opens the selected day; arrows have distinct labels and do not s
   fireEvent.press(screen.getByLabelText(fa.daily.previousDay));
   expect(screen.getByTestId(`daily-day-${key}`).props.accessibilityState.selected).toBe(true);
 });
-test('calendar and details open the correct destinations', () => {
+test('month view shows the spending calendar, and a day opens back in day view', () => {
   show();
-  fireEvent.press(screen.getByLabelText(fa.daily.viewCalendar));
-  expect(mockNavigation.navigate).toHaveBeenLastCalledWith('Analytics', {
-    section: 'calendar',
-    calendarDayKey: key,
-  });
+  fireEvent.press(screen.getByText('ماه'));
+  expect(screen.getByTestId('daily-month-calendar')).toBeTruthy();
+  expect(screen.queryByText('خرید روز')).toBeNull();
+  fireEvent.press(screen.getByText('روز'));
   fireEvent.press(screen.getByText('خرید روز'));
   expect(mockNavigation.navigate).toHaveBeenLastCalledWith('TransactionDetails', { id: 'spend' });
 });
@@ -108,15 +107,14 @@ test('privacy masks monetary text, category bars, trend and outgoing share paylo
   const spy = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.dismissedAction });
   show();
   expect(screen.getByTestId('daily-spend-trend')).toBeTruthy();
-  fireEvent.press(screen.getByLabelText(fa.home.hideAmounts));
+  act(() => useFinanceStore.getState().updateSettings({ hideBalances: true }));
   expect(screen.queryByTestId('daily-spend-trend')).toBeNull();
-  expect(screen.queryByText(/۹۰,۰۰۰/)).toBeNull();
-  expect(screen.queryByText(/۱۰۰,۰۰۰/)).toBeNull();
+  expect(screen.queryByText(/۹۰٬۰۰۰/)).toBeNull();
+  expect(screen.queryByText(/۱۰۰٬۰۰۰/)).toBeNull();
   await act(async () => {
     fireEvent.press(screen.getByLabelText(fa.daily.share));
   });
-  expect(spy.mock.calls[0][0].message).not.toMatch(/۱۰۰,۰۰۰|۹۰,۰۰۰|تومان|ریال|−/);
-  expect(screen.getByLabelText(fa.home.showAmounts)).toBeTruthy();
+  expect(spy.mock.calls[0][0].message).not.toMatch(/۱۰۰٬۰۰۰|۹۰٬۰۰۰|تومان|ریال|−/);
 });
 test('expense breakdown excludes income and responds to the SMS filter', () => {
   patchSnapshot(s => {
@@ -185,7 +183,7 @@ test('budget exactly reached is different from over budget, and hidden mode reve
     }),
   );
   expect(screen.getByText(fa.daily.budgetOver)).toBeTruthy();
-  fireEvent.press(screen.getByLabelText(fa.home.hideAmounts));
+  act(() => useFinanceStore.getState().updateSettings({ hideBalances: true }));
   expect(screen.queryByText(fa.daily.budgetOver)).toBeNull();
   expect(screen.getByText(fa.daily.budgetHidden)).toBeTruthy();
 });

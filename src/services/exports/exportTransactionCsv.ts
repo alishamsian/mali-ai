@@ -11,6 +11,7 @@ let saving = false;
 export async function exportTransactionCsv(
   transactions: Transaction[],
   accounts: Pick<FinancialAccount, 'id' | 'name'>[],
+  options: { notes?: boolean } = {},
 ): Promise<void> {
   if (saving) {
     return;
@@ -34,7 +35,7 @@ export async function exportTransactionCsv(
       String(now.getMonth() + 1).padStart(2, '0'),
       String(now.getDate()).padStart(2, '0'),
     ].join('-');
-    if (await module.saveCsv(`poolet-transactions-${date}.csv`, transactionsToCsv(rows, accounts))) {
+    if (await module.saveCsv(`poolet-transactions-${date}.csv`, transactionsToCsv(rows, accounts, options))) {
       appToast(copy.saved);
     }
   } catch (error) {

@@ -12,7 +12,7 @@ import { BankEmblem } from '../../../components/banks/BankEmblem';
 import { categoryIcons } from '../../../components/lists/TransactionRow';
 import { CategoryPickerField } from '../components/CategoryPickerField';
 import { DebtLinkCard } from '../components/DebtLinkCard';
-import { EXPENSE_CATEGORIES } from '../../../constants/categories';
+import { orderedExpenseCategories } from '../../categories/categoryLook';
 import { t, interpolate } from '../../../i18n';
 import { appAlert, appToast } from '../../../components/ui/AppAlert';
 import { PickerField } from '../../../components/ui/PickerField';
@@ -348,7 +348,7 @@ export function TransactionDetailsScreen({
     if (!tx) {
       return [];
     }
-    return tx.direction === 'in' ? ['income', 'other'] : EXPENSE_CATEGORIES;
+    return tx.direction === 'in' ? ['income', 'other'] : orderedExpenseCategories(useFinanceStore.getState().snapshot.settings);
   }, [tx]);
   const reviewAccounts = useMemo(() => tx ? eligibleReviewAccounts(accounts, tx) : [], [accounts, tx]);
 

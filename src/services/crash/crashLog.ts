@@ -1,8 +1,8 @@
 import type { StorageDriver } from '../../database/drivers/localDb';
 
 /**
- * On-device crash log. Nothing is sent anywhere: the user can share it from
- * Settings → Support. Entries live in the encrypted store once it is open, and in
+ * On-device crash log. The user can share it from Settings → Support, and it is uploaded
+ * only if they turned on crash reports (see crashUpload.ts). Entries live in the encrypted store once it is open, and in
  * memory before that (a crash during boot is still kept for the session).
  */
 export type CrashEntry = {
@@ -23,6 +23,16 @@ const MAX_STACK = 1_500;
 
 let driver: StorageDriver | null = null;
 let memory: CrashEntry[] = [];
+let listener: (() => void) | null = null;
+
+/** One subscriber (the cloud uploader) is told after each recorded crash. */
+export function onCrashRecorded(next: (() => void) | null): void {
+  listener = next;
+}
+
+export function getCrashLogStorage(): StorageDriver | null {
+  return driver;
+}
 
 function read(): CrashEntry[] {
   if (!driver) {
@@ -70,6 +80,11 @@ export function recordCrash(
     componentStack: info.componentStack?.slice(0, MAX_STACK),
   };
   write([...read(), entry].slice(-MAX_ENTRIES));
+  try {
+    listener?.();
+  } catch {
+    // Logging must never become the next crash.
+  }
 }
 
 export function getCrashLog(): CrashEntry[] {
@@ -125,4 +140,5 @@ export function __resetCrashLogForTests(): void {
   driver = null;
   memory = [];
   installed = false;
+  listener = null;
 }

@@ -178,7 +178,7 @@ export function NetWorthHero({
           <AppText style={styles.currency}>
             {fill(dict.wealth.usdValue, {
               amount: toPersianDigits(
-                Math.round(summary.netWorthRial / usdRateRial).toLocaleString('en-US'),
+                Math.round(summary.netWorthRial / usdRateRial).toLocaleString('en-US').replace(/,/g, '\u066C'),
               ),
             })}
           </AppText>

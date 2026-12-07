@@ -1,17 +1,11 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { FlatList, RefreshControl, Share, StyleSheet, View } from 'react-native';
+import { LCard, LIconButton, LStatusScrim, LTabs, useLapis } from '../../../components/lapis/Lapis';
+import { MonthSpendCard, type MonthDay } from '../components/MonthSpendCard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import {
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  Share2,
-  SlidersHorizontal,
-} from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-react-native';
 import { useAppTheme } from '../../../theme/ThemeBridge';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { AppText } from '../../../components/ui/AppText';
@@ -32,6 +26,8 @@ import { formatCompactToman, formatTomanLabel } from '../../../utils/currency/mo
 import {
   isoForJalaliDayKey,
   jalaliDayLabel,
+  jalaliKey,
+  jalaliMonthGrid,
   jalaliWeekdayShort,
   toJalaliWeekdayDate,
 } from '../../../utils/dates/jalali';
@@ -42,7 +38,6 @@ import {
   dayShareText,
   dailySpendAllowance,
   filterDayTransactions,
-  monthToDateNet,
   reviewCountForDay,
   shiftDayKey,
   sortDayTransactions,
@@ -58,11 +53,13 @@ import { useLedgerDay } from '../hooks/useLedgerDay';
 import { DayCompareCard } from '../components/DayCompareCard';
 import { DayAccountsCard, type DayAccountRow } from '../components/DayAccountsCard';
 import { dayPattern } from '../../../engine/insights/dayPattern';
-import { lapisPalette } from '../../../theme/lapis';
+import { LAPIS_FONT, LAPIS_TYPE, lapisPalette } from '../../../theme/lapis';
 import { transactionsThrough } from '../../../engine/insights/monthPeriod';
 
 const FILTERS: DayFilter[] = ['all', 'income', 'expense', 'transfer', 'sms'];
 const SORTS: DaySort[] = ['time_desc', 'time_asc', 'amount_desc', 'amount_asc'];
+const VIEWS = ['day', 'month'] as const;
+type LedgerView = (typeof VIEWS)[number];
 
 export function DailyLedgerScreen() {
   const insets = useSafeAreaInsets();
@@ -71,7 +68,6 @@ export function DailyLedgerScreen() {
   const dict = t();
   const snapshot = useFinanceStore(s => s.snapshot);
   const hydrated = useFinanceStore(s => s.hydrated);
-  const updateSettings = useFinanceStore(s => s.updateSettings);
   const runSmsSync = useFinanceStore(s => s.runIncrementalSmsSync);
   const { dayKey, today, now, selectDay, goToday, refreshDate } = useLedgerDay(snapshot.transactions);
   const hidden = snapshot.settings.hideBalances;
@@ -80,6 +76,8 @@ export function DailyLedgerScreen() {
   const [filter, setFilter] = useState<DayFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<CategoryId | 'all'>('all');
   const [sort, setSort] = useState<DaySort>('time_desc');
+  const [view, setView] = useState<LedgerView>('day');
+  const { p: lp } = useLapis();
   const [refreshing, setRefreshing] = useState(false);
   const refreshPending = useRef(false);
   const sharing = useRef(false);
@@ -91,14 +89,14 @@ export function DailyLedgerScreen() {
       justifyContent: 'space-between',
       paddingHorizontal: 16,
     },
-    title: { fontSize: 24, color: c.text, fontFamily: th.typography.fontFamily.semibold },
+    title: { ...LAPIS_TYPE.title, color: c.text },
     icons: { flexDirection: 'row', gap: 2 },
     icon: {
       minWidth: 44,
       minHeight: 44,
       alignItems: 'center',
       justifyContent: 'center',
-      borderRadius: 15,
+      borderRadius: 14,
     },
     dateNav: {
       flexDirection: 'row-reverse',
@@ -126,7 +124,7 @@ export function DailyLedgerScreen() {
       flex: 1,
       minWidth: 0,
       minHeight: 70,
-      borderRadius: 15,
+      borderRadius: 14,
       alignItems: 'center',
       justifyContent: 'center',
       gap: 2,
@@ -165,7 +163,7 @@ export function DailyLedgerScreen() {
     row: { marginHorizontal: 16, paddingHorizontal: 8, backgroundColor: c.glass },
     rowFirst: { borderTopLeftRadius: 20, borderTopRightRadius: 20 },
     rowLast: { borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
-    empty: { marginHorizontal: 16, marginTop: 8, padding: 20, gap: 10 },
+    empty: { marginHorizontal: 16, marginTop: 8, padding: 16, gap: 8 },
     filterReset: {
       flexDirection: 'row-reverse',
       gap: 8,
@@ -205,10 +203,6 @@ export function DailyLedgerScreen() {
   const weekStrip = useMemo(
     () => buildDayRangeSummaries(actualTransactions, dayKey, 3),
     [actualTransactions, dayKey],
-  );
-  const monthlyNet = useMemo(
-    () => monthToDateNet(snapshot.transactions, dayKey, snapshot.settings, now),
-    [snapshot.transactions, snapshot.settings, dayKey, now],
   );
   const budgetHint = useMemo(
     () =>
@@ -281,6 +275,29 @@ export function DailyLedgerScreen() {
   const shortMoney = (rial: number) =>
     hidden ? '••••' : formatTomanLabel(rial, { displayCurrency: currency });
   const weekMax = Math.max(1, ...weekStrip.map(d => Math.max(d.expenseRial, d.incomeRial)));
+  const weekSpend = weekStrip.reduce((sum, d) => sum + d.expenseRial, 0);
+  const rangeLabel = useMemo(() => {
+    const first = jalaliDayLabel(weekStrip[0]?.key ?? dayKey).split(' ');
+    const last = jalaliDayLabel(weekStrip[weekStrip.length - 1]?.key ?? dayKey).split(' ');
+    return first[1] === last[1] ? `${first[0]} تا ${last[0]} ${last[1]}` : `${first[0]} ${first[1]} تا ${last[0]} ${last[1]}`;
+  }, [weekStrip, dayKey]);
+  const monthView = useMemo(() => {
+    if (view !== 'month') {
+      return null;
+    }
+    const [y, m] = dayKey.split('-').map(Number);
+    const grid = jalaliMonthGrid(y, m);
+    let incomeRial = 0;
+    let expenseRial = 0;
+    const days: MonthDay[] = Array.from({ length: grid.days }, (_, i) => {
+      const key = jalaliKey(y, m, i + 1);
+      const day = summarizeDay(actualTransactions, key);
+      incomeRial += day.incomeRial;
+      expenseRial += day.expenseRial;
+      return { key, n: i + 1, expenseRial: day.expenseRial, future: key > today };
+    });
+    return { name: grid.name, offset: grid.offset, days, incomeRial, expenseRial };
+  }, [view, dayKey, actualTransactions, today]);
   const barH = (rial: number) => (rial > 0 ? Math.max(3, (rial / weekMax) * 20) : 0);
   const periodOf = (iso: string) => {
     const h = new Date(iso).getHours();
@@ -382,7 +399,7 @@ export function DailyLedgerScreen() {
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.veil]} />
       ) : null}
       <FlatList
-        data={rows}
+        data={view === 'day' ? rows : []}
         keyExtractor={item => item.id}
         renderItem={renderItem}
         showsVerticalScrollIndicator={false}
@@ -399,113 +416,95 @@ export function DailyLedgerScreen() {
         ListHeaderComponent={
           <>
             <View style={styles.header}>
-              <AppText style={styles.title}>{dict.daily.title}</AppText>
-              <View style={styles.icons}>
-                <PressScale
-                  style={styles.icon}
-                  accessibilityRole="button"
-                  accessibilityLabel={dict.daily.viewCalendar}
-                  onPress={() =>
-                    navigation.navigate('Analytics', {
-                      section: 'calendar',
-                      calendarDayKey: dayKey,
-                    })
-                  }>
-                  <CalendarDays size={19} color={colors.text} />
-                </PressScale>
-                <PressScale
-                  style={styles.icon}
-                  accessibilityRole="button"
-                  accessibilityLabel={dict.daily.share}
-                  onPress={() => void share()}>
-                  <Share2 size={19} color={colors.text} />
-                </PressScale>
-                <PressScale
-                  style={styles.icon}
-                  accessibilityRole="button"
-                  accessibilityLabel={hidden ? dict.home.showAmounts : dict.home.hideAmounts}
-                  onPress={() => updateSettings({ hideBalances: !hidden })}>
-                  {hidden ? (
-                    <EyeOff size={19} color={colors.text} />
-                  ) : (
-                    <Eye size={19} color={colors.text} />
-                  )}
-                </PressScale>
+              <AppText style={[styles.title, { flex: 1, textAlign: 'right' }]}>{dict.daily.title}</AppText>
+              <LTabs options={VIEWS} value={view} onChange={setView} labelFor={id => (id === 'day' ? 'روز' : 'ماه')} style={{ width: 128 }} />
+              <LIconButton icon={Search} onPress={() => navigation.navigate('Transactions')} accessibilityLabel={dict.search?.title ?? 'جستجو'} />
+            </View>
+            {view === 'month' && monthView ? (
+              <View style={{ marginTop: 8 }}>
+                <MonthSpendCard
+                  monthName={monthView.name}
+                  days={monthView.days}
+                  offset={monthView.offset}
+                  todayKey={today}
+                  incomeRial={monthView.incomeRial}
+                  expenseRial={monthView.expenseRial}
+                  hidden={hidden}
+                  onPick={key => {
+                    selectDay(key);
+                    setView('day');
+                  }}
+                />
               </View>
-            </View>
-            <View style={styles.dateNav}>
-              <PressScale
-                style={styles.icon}
-                accessibilityRole="button"
-                accessibilityLabel={dict.daily.previousDay}
-                onPress={() => selectDay(shiftDayKey(dayKey, -1))}>
-                <ChevronRight color={colors.textSecondary} size={21} />
-              </PressScale>
-              <PressScale
-                style={styles.dateCenter}
-                accessibilityRole="button"
-                accessibilityLabel={`${jalaliDayLabel(dayKey)}، ${
-                  isToday ? dict.daily.todayBadge : dict.daily.tapToday
-                }`}
-                onPress={goToday}>
-                <AppText style={styles.dateLabel}>{jalaliDayLabel(dayKey)}</AppText>
-                <AppText style={styles.today}>
-                  {isToday ? dict.daily.todayBadge : dict.daily.tapToday}
-                </AppText>
-              </PressScale>
-              <PressScale
-                style={styles.icon}
-                accessibilityRole="button"
-                accessibilityLabel={dict.daily.nextDay}
-                onPress={() => selectDay(shiftDayKey(dayKey, 1))}>
-                <ChevronLeft color={colors.textSecondary} size={21} />
-              </PressScale>
-            </View>
-            <View style={styles.strip}>
-              {weekStrip.map(day => {
-                const active = day.key === dayKey;
-                const future = day.key > today;
-                const textColor = active ? colors.background : colors.text;
-                const outColor = active ? (mode === 'light' ? '#E8A3A7' : '#9C4A50') : p.expenseLine;
-                const inColor = active ? (mode === 'light' ? '#4ADE9C' : '#0F7A55') : p.positive;
-                return (
+            ) : null}
+            {view === 'day' ? (
+            <>
+            <LCard style={{ marginHorizontal: 16, marginTop: 8, paddingVertical: 12, paddingHorizontal: 8 }}>
+              <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4, paddingBottom: 8 }}>
+                <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 2 }}>
                   <PressScale
-                    key={day.key}
-                    testID={`daily-day-${day.key}`}
-                    disabled={future}
-                    style={[styles.chip, active && styles.chipOn, future && { opacity: 0.35 }]}
+                    hitSlop={8}
                     accessibilityRole="button"
-                    accessibilityLabel={`${jalaliDayLabel(day.key)}${
-                      day.key === today ? `، ${dict.daily.todayBadge}` : ''
-                    }`}
-                    accessibilityState={{ selected: active }}
-                    onPress={() => selectDay(day.key)}>
-                    <AppText style={[styles.weekday, active && { color: textColor }]}>
-                      {jalaliWeekdayShort(day.key)}
-                    </AppText>
-                    <AppText style={[styles.dayNum, { color: textColor }]}>
-                      {toPersianDigits(Number(day.key.split('-')[2]))}
-                    </AppText>
-                    <View style={styles.bars}>
-                      {!hidden && day.incomeRial > 0 ? (
-                        <View style={[styles.bar, { height: barH(day.incomeRial), backgroundColor: inColor }]} />
-                      ) : null}
-                      {!hidden && day.expenseRial > 0 ? (
-                        <View style={[styles.bar, { height: barH(day.expenseRial), backgroundColor: outColor }]} />
-                      ) : null}
-                    </View>
+                    accessibilityLabel={dict.daily.previousDay}
+                    onPress={() => selectDay(shiftDayKey(dayKey, -1))}>
+                    <ChevronRight color={lp.muted} size={18} />
                   </PressScale>
-                );
-              })}
-            </View>
+                  <PressScale
+                    accessibilityRole="button"
+                    accessibilityLabel={`${jalaliDayLabel(dayKey)}، ${isToday ? dict.daily.todayBadge : dict.daily.tapToday}`}
+                    onPress={goToday}>
+                    <AppText style={[LAPIS_TYPE.label, { color: lp.ink, fontFamily: LAPIS_FONT.semibold }]}>{rangeLabel}</AppText>
+                  </PressScale>
+                  <PressScale
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={dict.daily.nextDay}
+                    onPress={() => selectDay(shiftDayKey(dayKey, 1))}>
+                    <ChevronLeft color={lp.muted} size={18} />
+                  </PressScale>
+                </View>
+                <AppText style={[LAPIS_TYPE.caption, { color: lp.muted, fontFamily: LAPIS_FONT.medium }]}>
+                  {`خرج هفته — ${hidden ? '••••' : formatCompactToman(weekSpend)}`}
+                </AppText>
+              </View>
+              <View style={{ flexDirection: 'row-reverse', gap: 4 }}>
+                {weekStrip.map(day => {
+                  const active = day.key === dayKey;
+                  const future = day.key > today;
+                  const fg = active ? lp.onInk : lp.ink;
+                  return (
+                    <PressScale
+                      key={day.key}
+                      testID={`daily-day-${day.key}`}
+                      disabled={future}
+                      style={{ flex: 1, minWidth: 0, height: 84, borderRadius: 14, alignItems: 'center', paddingTop: 8, gap: 2, backgroundColor: active ? lp.ink : 'transparent', opacity: future ? 0.35 : 1 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${jalaliDayLabel(day.key)}${day.key === today ? `، ${dict.daily.todayBadge}` : ''}`}
+                      accessibilityState={{ selected: active }}
+                      onPress={() => selectDay(day.key)}>
+                      <AppText style={{ fontSize: 11, lineHeight: 16, color: fg, opacity: 0.75 }}>{jalaliWeekdayShort(day.key)}</AppText>
+                      <AppText style={{ fontSize: 16, lineHeight: 24, color: fg, fontFamily: LAPIS_FONT.bold }}>
+                        {toPersianDigits(Number(day.key.split('-')[2]))}
+                      </AppText>
+                      <View style={{ marginTop: 'auto', marginBottom: 8, height: 18, justifyContent: 'flex-end' }}>
+                        {!hidden && day.expenseRial > 0 ? (
+                          <View style={{ width: 6, height: Math.min(18, barH(day.expenseRial)), borderRadius: 99, backgroundColor: active ? lp.onInk : lp.expenseLine }} />
+                        ) : null}
+                      </View>
+                    </PressScale>
+                  );
+                })}
+              </View>
+            </LCard>
             <DaySummaryCard
               summary={summary}
-              monthlyNet={monthlyNet}
               budgetHint={budgetHint}
               hidden={hidden}
               currency={currency}
               isToday={isToday}
-              dateLabel={`${isToday ? `${dict.daily.todayBadge} · ` : ''}${weekday} ${jalaliDayLabel(dayKey)}`}
+              prefix={isToday ? `${dict.daily.todayBadge} —` : `${weekday}`}
+              dateLabel={jalaliDayLabel(dayKey)}
+              onShare={() => void share()}
             />
             {!hidden && (summary.expenseRial > 0 || pattern.sampleDays > 0) ? (
               <DayCompareCard
@@ -558,7 +557,7 @@ export function DailyLedgerScreen() {
             <View style={styles.listHead}>
               <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
                 <AppText style={styles.sectionTitle}>
-                  {interpolate(dict.daily.txCount, { count: rows.length })}
+                  {hasFilter ? `جریان روز · ${toPersianDigits(rows.length)}` : 'جریان روز'}
                 </AppText>
                 <PressScale
                   onPress={openAdd}
@@ -588,10 +587,12 @@ export function DailyLedgerScreen() {
                 <AppText style={styles.muted}>{dict.daily.filterScope}</AppText>
               </View>
             ) : null}
+            </>
+            ) : null}
           </>
         }
-        ListEmptyComponent={
-          <GlassPanel radius={20} style={styles.empty}>
+        ListEmptyComponent={view === 'month' ? null : (
+          <GlassPanel style={styles.empty}>
             <AppText style={styles.sectionTitle}>
               {rawDayTx.length ? dict.daily.filterEmpty : dict.daily.empty}
             </AppText>
@@ -602,7 +603,7 @@ export function DailyLedgerScreen() {
               <PrimaryButton label={dict.daily.clearFilters} onPress={clearFilters} />
             ) : null}
           </GlassPanel>
-        }
+        )}
         ListFooterComponent={
           <View style={styles.footer}>
             {categories.length ? (
@@ -660,6 +661,7 @@ export function DailyLedgerScreen() {
           </View>
         }
       />
+      <LStatusScrim />
     </NightCanvas>
   );
 }

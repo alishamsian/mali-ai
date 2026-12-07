@@ -42,13 +42,16 @@ export function formatAmountDisplay(digits: string): string {
   if (!normalized) {
     return '';
   }
-  const grouped = normalized.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const grouped = normalized.replace(/\B(?=(\d{3})+(?!\d))/g, PERSIAN_THOUSANDS);
   return toPersianDigits(grouped);
 }
 
-export function groupThousands(value: number): string {
+/** Persian thousands separator «٬» (U+066C): sits with Persian digits, unlike the Latin comma. */
+export const PERSIAN_THOUSANDS = '\u066C';
+
+export function groupThousands(value: number, separator = ','): string {
   const sign = value < 0 ? '-' : '';
   const abs = Math.abs(Math.trunc(value)).toString();
-  const grouped = abs.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const grouped = abs.replace(/\B(?=(\d{3})+(?!\d))/g, separator);
   return `${sign}${grouped}`;
 }

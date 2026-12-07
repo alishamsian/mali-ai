@@ -20,12 +20,13 @@ import { SmsTestGateScreen } from './SmsTestGateScreen';
 import { SmsParserLabScreen } from '../../features/sms/screens/SmsParserLabScreen';
 import { ReviewInboxScreen } from '../../features/sms/screens/ReviewInboxScreen';
 import { TransactionsScreen } from '../../features/transactions/screens/TransactionsScreen';
+import { ExportScreen } from '../../features/settings/screens/ExportScreen';
+import { CategoriesScreen } from '../../features/categories/screens/CategoriesScreen';
 import { TransactionDetailsScreen } from '../../features/transactions/screens/TransactionDetailsScreen';
 import { AddTransactionScreen } from '../../features/transactions/screens/AddTransactionScreen';
 import { SearchScreen } from '../../features/transactions/screens/SearchScreen';
 import { DataHealthScreen } from '../../features/health/screens/DataHealthScreen';
 import { VoiceEntryScreen } from '../../features/transactions/screens/VoiceEntryScreen';
-import { BudgetsScreen } from '../../features/budgets/screens/BudgetsScreen';
 import { ToolsScreen } from '../../features/more/screens/ToolsScreen';
 import { QuickSetupScreen } from '../../features/onboarding/screens/QuickSetupScreen';
 import { SmsSetupScreen } from '../../features/sms/screens/SmsSetupScreen';
@@ -36,6 +37,7 @@ import {
   AnalyticsRedirect,
   AssistantRedirect,
   CalendarRedirect,
+  BudgetsRedirect,
   GoalsRedirect,
   InsightsRedirect,
   RecapRedirect,
@@ -298,12 +300,14 @@ export function RootNavigator() {
           <Stack.Screen name="Auth" component={AuthCanvas} />
           <Stack.Screen name="Main" component={MainScreen} />
           <Stack.Screen name="Transactions" component={TransactionsScreen} />
+          <Stack.Screen name="Export" component={ExportScreen} />
+          <Stack.Screen name="Categories" component={CategoriesScreen} />
           <Stack.Screen name="TransactionDetails" component={TransactionDetailsScreen} />
           <Stack.Screen name="AddTransaction" component={AddTransactionScreen} />
           <Stack.Screen name="VoiceEntry" component={VoiceEntryScreen} />
           <Stack.Screen name="Search" component={SearchScreen} />
           <Stack.Screen name="DataHealth" component={DataHealthScreen} />
-          <Stack.Screen name="Budgets" component={BudgetsScreen} />
+          <Stack.Screen name="Budgets" component={BudgetsRedirect} />
           <Stack.Screen name="Tools" component={ToolsScreen} />
           <Stack.Screen name="Obligations" component={ObligationsScreen} />
           <Stack.Screen name="AddObligation" component={AddObligationScreen} />

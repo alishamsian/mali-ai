@@ -116,7 +116,7 @@ test.each(['IRT', 'IRR'] as const)(
     expect(text).not.toContain('{{');
     expect(text.split('۹ آبان ۱۴۰۵')).toHaveLength(2);
     expect(text).toContain(currency === 'IRT' ? 'تومان' : 'ریال');
-    expect(text).toContain(currency === 'IRT' ? '۱۰۰,۰۰۰' : '۱,۰۰۰,۰۰۰');
+    expect(text).toContain(currency === 'IRT' ? '۱۰۰٬۰۰۰' : '۱٬۰۰۰٬۰۰۰');
   },
 );
 test('hidden share payload contains no amount, sign or monetary unit', () => {
@@ -124,7 +124,7 @@ test('hidden share payload contains no amount, sign or monetary unit', () => {
     hidden: true,
     displayCurrency: 'IRT',
   });
-  expect(text).not.toMatch(/۱۰۰,۰۰۰|۱,۰۰۰,۰۰۰|تومان|ریال|−/);
+  expect(text).not.toMatch(/۱۰۰٬۰۰۰|۱٬۰۰۰٬۰۰۰|تومان|ریال|−/);
   expect(text).toContain('••••');
 });
 test('financial month and latest monthly budget govern allowance, including refunds', () => {

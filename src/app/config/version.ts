@@ -1,2 +1,2 @@
-/** Keep in step with versionName in android/app/build.gradle on each release. */
+/** Keep in step with versionName in android/app/build.gradle and package.json on each release. */
 export const APP_VERSION = '1.25.0';

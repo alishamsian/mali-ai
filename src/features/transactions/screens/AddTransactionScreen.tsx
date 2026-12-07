@@ -39,7 +39,7 @@ import { findTransferSmsMatch, isTransferAccount } from '../../../engine/transfe
 import { hapticSuccess, hapticWarn } from '../../../utils/haptics';
 import { AccountPickerField } from '../../accounts/components/AccountPickerField';
 import { CategoryPickerField } from '../components/CategoryPickerField';
-import { EXPENSE_CATEGORIES } from '../../../constants/categories';
+import { orderedExpenseCategories } from '../../categories/categoryLook';
 import { INCOME_SOURCE_IDS, type IncomeSourceId } from '../../../constants/incomeSources';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
@@ -669,7 +669,7 @@ export function AddTransactionScreen({
                     ) : null}
                   </View>
                   <CategoryPickerField
-                    categories={EXPENSE_CATEGORIES}
+                    categories={orderedExpenseCategories(snapshot.settings)}
                     selectedId={categoryId}
                     onSelect={id => {
                       if (id !== 'all') {

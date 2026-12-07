@@ -29,8 +29,14 @@ function readVersion(projectRoot) {
   const config = fs.readFileSync(path.join(projectRoot, 'src/app/config/version.ts'), 'utf8');
   const versionName = /versionName\s+"([^"]+)"/.exec(gradle)?.[1];
   const versionCode = Number(/versionCode\s+(\d+)/.exec(gradle)?.[1]);
-  if (!versionName || !versionCode || /APP_VERSION\s*=\s*'([^']+)'/.exec(config)?.[1] !== versionName) {
-    throw new Error('versionName and APP_VERSION must match; versionCode must be set');
+  const packageVersion = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')).version;
+  if (
+    !versionName ||
+    !versionCode ||
+    /APP_VERSION\s*=\s*'([^']+)'/.exec(config)?.[1] !== versionName ||
+    packageVersion !== versionName
+  ) {
+    throw new Error('versionName, APP_VERSION and package.json version must match; versionCode must be set');
   }
   return { versionName, versionCode };
 }

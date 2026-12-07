@@ -1,277 +1,329 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { ChevronLeft } from 'lucide-react-native';
+import {
+  Bell,
+  Calculator,
+  ChartLine,
+  ChevronLeft,
+  CloudUpload,
+  CreditCard,
+  Database,
+  Eye,
+  FileSpreadsheet,
+  HeartPulse,
+  Info,
+  LifeBuoy,
+  Lock,
+  MessageSquare,
+  Palette,
+  Repeat,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  Tag,
+  Target,
+  Wrench,
+} from 'lucide-react-native';
 import { NightCanvas } from '../../../components/ui/NightCanvas';
-import { Section } from '../../../components/ui/Section';
-import { Surface } from '../../../components/ui/Surface';
 import { AppText } from '../../../components/ui/AppText';
+import { PressScale } from '../../../components/ui/PressScale';
+import { LCard, LStatusScrim, useLapis } from '../../../components/lapis/Lapis';
+import { LAPIS_FONT, LAPIS_RADIUS, LAPIS_TYPE } from '../../../theme/lapis';
+import { SettingsNavRow, SettingsSection, SettingsToggleRow } from '../components/SettingsUI';
 import { t } from '../../../i18n';
 import { useFinanceStore } from '../../../store/finance/store';
 import { isCloudSyncAvailable } from '../../../app/config/features';
+import { APP_VERSION } from '../../../app/config/version';
 import type { RootStackParamList } from '../../../app/navigation/types';
 import { navigateRoot } from '../../../app/navigation/navigateRoot';
-import { searchSettings, SETTINGS_CATALOG, type SettingsEntry } from '../catalog/settingsCatalog';
+import { searchSettings, type SettingsEntry } from '../catalog/settingsCatalog';
 import { countEnabledNotificationPrefs, withSettingsDefaults } from '../lib/settingsDefaults';
+import { dataHealth } from '../../../engine/reconcile/dataHealth';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import { toJalaliLabel } from '../../../utils/dates/jalali';
 import { accentById } from '../../../theme/accentPresets';
-import { useAppTheme } from '../../../theme/ThemeBridge';
-import { useThemedStyles } from '../../../theme/useThemedStyles';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
-function statusFor(entry: SettingsEntry, ctx: ReturnType<typeof buildStatusCtx>): string | undefined {
-  if (!entry.statusKey) {
-    return undefined;
-  }
-  return ctx[entry.statusKey as keyof typeof ctx];
-}
-
-function buildStatusCtx(dict: ReturnType<typeof t>, settings: ReturnType<typeof withSettingsDefaults>) {
-  const accent = accentById(settings.accentId);
-  return {
-    smsStatus: settings.smsProcessingEnabled ? dict.settings.status.on : dict.settings.status.off,
-    notifStatus: settings.notificationsEnabled
-      ? `${toPersianDigits(String(countEnabledNotificationPrefs(settings)))} ${dict.settings.status.enabled}`
-      : dict.settings.status.off,
-    lockStatus: settings.appLockEnabled ? dict.settings.status.on : dict.settings.status.off,
-    themeStatus: `${
-      settings.theme === 'light'
-        ? dict.settings.themeLight
-        : settings.theme === 'system'
-          ? dict.settings.themeSystem
-          : dict.settings.themeDark
-    } · ${dict.settings.accents[accent.id]}`,
-  };
-}
-
+/**
+ * Settings as one list: account and sync on top, then money, tools, display, security
+ * and data — each row shows its current value so most visits end without a tap.
+ */
 export function SettingsHomeScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<Nav>();
-  const { colors } = useAppTheme();
-  const styles = useThemedStyles((c, th) => ({
-    title: {
-      textAlign: 'right' as const,
-      fontSize: 26,
-      fontFamily: th.typography.fontFamily.semibold,
-      color: c.text,
-    },
-    subtitle: {
-      textAlign: 'right' as const,
-      marginTop: 4,
-      marginBottom: 16,
-      fontSize: 12,
-      color: c.textMuted,
-    },
-    profile: {
-      flexDirection: 'row' as const,
-      alignItems: 'center' as const,
-      gap: 12,
-      marginBottom: 14,
-    },
-    profileBody: { flex: 1, alignItems: 'flex-end' as const },
-    profileName: {
-      fontSize: 16,
-      fontFamily: th.typography.fontFamily.semibold,
-      color: c.text,
-    },
-    profileMeta: { marginTop: 3, fontSize: 11, color: c.textMuted },
-    avatar: {
-      width: 48,
-      height: 48,
-      borderRadius: 16,
-      backgroundColor: th.palette.primaryGlow,
-      borderWidth: 1,
-      borderColor: c.primary,
-      alignItems: 'center' as const,
-      justifyContent: 'center' as const,
-    },
-    avatarText: {
-      fontSize: 18,
-      color: c.primary,
-      fontFamily: th.typography.fontFamily.semibold,
-    },
-    search: {
-      minHeight: 46,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: c.border,
-      paddingHorizontal: 14,
-      color: c.text,
-      backgroundColor: 'rgba(255,255,255,0.03)',
-      marginBottom: 16,
-    },
-    groupWrap: { marginBottom: 0 },
-    row: {
-      flexDirection: 'row' as const,
-      alignItems: 'center' as const,
-      paddingVertical: 11,
-      gap: 10,
-    },
-    rowBorder: {
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: 'rgba(255,255,255,0.06)',
-    },
-    rowBody: { flex: 1, alignItems: 'flex-end' as const },
-    rowTitle: {
-      fontSize: 14,
-      color: c.text,
-      fontFamily: th.typography.fontFamily.semibold,
-      textAlign: 'right' as const,
-    },
-    rowSub: { marginTop: 3, fontSize: 11, color: c.textMuted, textAlign: 'right' as const },
-    emptySearch: {
-      textAlign: 'center' as const,
-      padding: 20,
-      color: c.textMuted,
-    },
-  }));
+  const { p } = useLapis();
   const snapshot = useFinanceStore(s => s.snapshot);
+  const updateSettings = useFinanceStore(s => s.updateSettings);
+  const flushCloud = useFinanceStore(s => s.flushCloud);
   const dict = t();
   const [query, setQuery] = useState('');
+  const [syncing, setSyncing] = useState(false);
   const settings = withSettingsDefaults(snapshot.settings);
-  const statusCtx = buildStatusCtx(dict, settings);
   const cloud = isCloudSyncAvailable();
-
   const results = useMemo(() => searchSettings(query), [query]);
+  const health = useMemo(() => dataHealth(snapshot), [snapshot]);
+  const go = (route: keyof RootStackParamList) => navigateRoot(navigation, route);
+  const n = (v: number) => toPersianDigits(String(v));
 
-  const go = (entry: SettingsEntry) => {
+  const goEntry = (entry: SettingsEntry) => {
     if (entry.route === 'MainAccounts') {
       navigateRoot(navigation, 'Main', { screen: 'Vault' });
       return;
     }
     if (entry.route === 'MainProfile' || entry.route === 'AccountProfile') {
-      navigateRoot(navigation, 'AccountProfile');
+      go('AccountProfile');
       return;
     }
-    navigateRoot(navigation, entry.route as keyof RootStackParamList);
+    go(entry.route as keyof RootStackParamList);
   };
 
-  const groups: Array<{ key: string; title: string; ids: string[] }> = [
-    // Three cards instead of six one-row cards.
-    { key: 'money', title: dict.settings.groups.money, ids: ['banksSms', 'accounts', 'budgets'] },
-    { key: 'app', title: dict.settings.groups.appPrefs, ids: ['security', 'notifications', 'appearance'] },
-    { key: 'data', title: dict.settings.groups.dataHelp, ids: ['backup', 'about'] },
-  ];
+  const accent = accentById(settings.accentId);
+  const themeLabel =
+    settings.theme === 'light' ? dict.settings.themeLight : settings.theme === 'system' ? dict.settings.themeSystem : dict.settings.themeDark;
+  const notifCount = countEnabledNotificationPrefs(settings);
+  const banks = settings.selectedBankIds?.length ?? 0;
+  const healthIssues = health.gaps.length + health.reviewCount;
+  const name = snapshot.profile.displayName || dict.settings.personalAccount;
 
-  if (__DEV__) {
-    groups.push({ key: 'dev', title: dict.settings.groups.dev, ids: ['developer'] });
-  }
+  const syncText = !cloud
+    ? 'فقط روی همین گوشی — بدون فضای ابری'
+    : syncing
+      ? 'در حال همگام‌سازی…'
+      : settings.lastCloudFlushAt
+        ? `همگام با فضای ابری — ${toJalaliLabel(settings.lastCloudFlushAt)}`
+        : dict.settings.syncNever;
+  const syncTone = !cloud ? p.muted : syncing ? p.lapis : settings.lastCloudFlushAt ? p.positive : p.warn;
 
-
-  const byId = Object.fromEntries(SETTINGS_CATALOG.map(e => [e.id, e]));
-
-  const lastSync =
-    settings.lastCloudFlushAt != null
-      ? toJalaliLabel(settings.lastCloudFlushAt)
-      : cloud
-        ? dict.settings.syncNever
-        : dict.settings.syncLocalOnly;
+  const syncNow = async () => {
+    if (syncing) {
+      return;
+    }
+    setSyncing(true);
+    try {
+      await flushCloud();
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   return (
     <NightCanvas>
       <ScrollView
-        contentContainerStyle={{
-          paddingTop: insets.top + 10,
-          paddingBottom: 120,
-          paddingHorizontal: 16,
-        }}
+        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: 120, paddingHorizontal: 16 }}
         keyboardShouldPersistTaps="handled">
-        <AppText style={styles.title}>{dict.settings.title}</AppText>
-        <AppText style={styles.subtitle}>{dict.settings.subtitle}</AppText>
+        <AppText style={[LAPIS_TYPE.title, { color: p.ink, textAlign: 'right', marginBottom: 14, paddingHorizontal: 4 }]}>{dict.settings.title}</AppText>
 
-        <Surface level="raised" padded style={styles.profile}>
-          <Pressable
-            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}
-            onPress={() => navigateRoot(navigation, 'AccountProfile')}
-            accessibilityRole="button">
-            <ChevronLeft color={colors.textMuted} size={18} />
-            <View style={styles.profileBody}>
-              <AppText style={styles.profileName}>
-                {snapshot.profile.displayName || dict.settings.personalAccount}
-              </AppText>
-              <AppText style={styles.profileMeta}>{dict.settings.personalAccount}</AppText>
-              {cloud ? (
-                <AppText style={styles.profileMeta}>
-                  {dict.settings.lastSync}: {lastSync}
-                </AppText>
-              ) : (
-                <AppText style={styles.profileMeta}>{dict.settings.syncLocalOnly}</AppText>
-              )}
+        <LCard style={{ marginBottom: 12, gap: 12 }}>
+          <PressScale
+            onPress={() => go('AccountProfile')}
+            accessibilityRole="button"
+            accessibilityLabel={name}
+            style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 12 }}>
+            <View style={{ width: 48, height: 48, borderRadius: LAPIS_RADIUS.tile, backgroundColor: p.lapis, alignItems: 'center', justifyContent: 'center' }}>
+              <AppText style={{ fontSize: 22, lineHeight: 32, color: '#FFFFFF', fontFamily: LAPIS_FONT.bold }}>{name.slice(0, 1)}</AppText>
             </View>
-            <View style={styles.avatar}>
-              <AppText style={styles.avatarText}>
-                {(snapshot.profile.displayName || 'م').slice(0, 1)}
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <AppText numberOfLines={1} style={[LAPIS_TYPE.heading, { alignSelf: 'stretch', color: p.ink, textAlign: 'right' }]}>{name}</AppText>
+              <AppText numberOfLines={1} style={[LAPIS_TYPE.caption, { alignSelf: 'stretch', color: p.muted, textAlign: 'right' }]}>
+                {cloud ? 'حساب کاربری و ورود' : dict.settings.personalAccount}
               </AppText>
             </View>
-          </Pressable>
-        </Surface>
+            <ChevronLeft size={18} color={p.faint} />
+          </PressScale>
+          <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: p.tile, borderRadius: LAPIS_RADIUS.tile, paddingHorizontal: 12, minHeight: 44 }}>
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: syncTone }} />
+            <AppText numberOfLines={1} style={[LAPIS_TYPE.caption, { flex: 1, color: p.text2, textAlign: 'right' }]}>{syncText}</AppText>
+            {cloud ? (
+              <PressScale onPress={() => void syncNow()} accessibilityRole="button" accessibilityLabel="همگام‌سازی الان" hitSlop={8}>
+                <AppText style={[LAPIS_TYPE.label, { color: p.lapisText, fontFamily: LAPIS_FONT.semibold }]}>{syncing ? '…' : 'الان'}</AppText>
+              </PressScale>
+            ) : null}
+          </View>
+        </LCard>
 
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder={dict.settings.search}
-          placeholderTextColor={colors.textMuted}
-          textAlign="right"
-          style={styles.search}
-        />
+        <View
+          style={{
+            flexDirection: 'row-reverse',
+            alignItems: 'center',
+            gap: 8,
+            height: 46,
+            borderRadius: LAPIS_RADIUS.control,
+            borderWidth: 1,
+            borderColor: p.line2,
+            backgroundColor: p.surface,
+            paddingHorizontal: 14,
+            marginBottom: 18,
+          }}>
+          <Search size={17} color={p.muted} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder={dict.settings.search}
+            placeholderTextColor={p.faint}
+            textAlign="right"
+            style={{ flex: 1, color: p.ink, fontFamily: LAPIS_FONT.regular, fontSize: 14, paddingVertical: 0 }}
+          />
+        </View>
 
         {query.trim() ? (
-          <Surface level="raised" padded>
+          <SettingsSection title="">
             {results.length === 0 ? (
-              <AppText style={styles.emptySearch}>{dict.settings.noResults}</AppText>
+              <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'center', padding: 20 }]}>{dict.settings.noResults}</AppText>
             ) : (
               results.map((entry, i) => (
-                <Pressable
+                <SettingsNavRow
                   key={entry.id}
-                  onPress={() => go(entry)}
-                  style={[styles.row, i < results.length - 1 && styles.rowBorder]}>
-                  <ChevronLeft color={colors.textMuted} size={18} />
-                  <View style={styles.rowBody}>
-                    <AppText style={styles.rowTitle}>
-                      {dict.settings.categories[entry.titleKey as keyof typeof dict.settings.categories]}
-                    </AppText>
-                    {statusFor(entry, statusCtx) ? (
-                      <AppText style={styles.rowSub}>{statusFor(entry, statusCtx)}</AppText>
-                    ) : null}
-                  </View>
-                </Pressable>
+                  title={dict.settings.categories[entry.titleKey as keyof typeof dict.settings.categories]}
+                  onPress={() => goEntry(entry)}
+                  last={i === results.length - 1}
+                />
               ))
             )}
-          </Surface>
+          </SettingsSection>
         ) : (
-          groups.map(group => (
-            <Section key={group.key} title={group.title} style={styles.groupWrap}>
-              <Surface level="raised" padded>
-                {group.ids.map((id, i) => {
-                  const entry = byId[id];
-                  if (!entry) {
-                    return null;
-                  }
-                  const status = statusFor(entry, statusCtx);
-                  return (
-                    <Pressable
-                      key={id}
-                      onPress={() => go(entry)}
-                      style={[styles.row, i < group.ids.length - 1 && styles.rowBorder]}>
-                      <ChevronLeft color={colors.textMuted} size={18} />
-                      <View style={styles.rowBody}>
-                        <AppText style={styles.rowTitle}>
-                          {dict.settings.categories[entry.titleKey as keyof typeof dict.settings.categories]}
-                        </AppText>
-                        {status ? <AppText style={styles.rowSub}>{status}</AppText> : null}
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </Surface>
-            </Section>
-          ))
+          <>
+            <SettingsSection title="پول و حساب‌ها">
+              <SettingsNavRow
+                icon={CreditCard}
+                tone="brand"
+                title="حساب‌ها و کارت‌ها"
+                value={`${n(snapshot.accounts.length)} حساب`}
+                onPress={() => go('SettingsAccounts')}
+              />
+              <SettingsNavRow
+                icon={Tag}
+                tone="expense"
+                title="دسته‌ها"
+                subtitle="رنگ، آیکون و ترتیب"
+                onPress={() => go('Categories')}
+              />
+              <SettingsNavRow
+                icon={Repeat}
+                tone="positive"
+                title="پرداخت‌های تکراری"
+                subtitle="اشتراک‌ها، قسط‌ها، اجاره"
+                value={snapshot.recurring.length ? `${n(snapshot.recurring.length)} مورد` : undefined}
+                onPress={() => go('Recurring')}
+              />
+              <SettingsNavRow
+                icon={MessageSquare}
+                tone="brand"
+                title="پیامک و بانک‌ها"
+                subtitle={banks ? `${n(banks)} بانک وصل` : 'هنوز بانکی وصل نشده'}
+                value={settings.smsProcessingEnabled ? 'روشن' : 'خاموش'}
+                onPress={() => go('SettingsBanksSms')}
+              />
+              <SettingsNavRow
+                icon={SlidersHorizontal}
+                tone="neutral"
+                title={dict.settings.categories.financial}
+                subtitle="شروع ماه مالی، واحد پول، تورم"
+                onPress={() => go('SettingsFinancial')}
+                last
+              />
+            </SettingsSection>
+
+            <SettingsSection title="ابزارها">
+              <SettingsNavRow
+                icon={ChartLine}
+                tone="warn"
+                title="رصد قیمت و هشدارها"
+                subtitle="طلا، سکه، دلار"
+                onPress={() => go('SettingsPrices')}
+              />
+              <SettingsNavRow
+                icon={Calculator}
+                tone="brand"
+                title="چک‌ها و قسط‌ها"
+                value={snapshot.cheques.length ? `${n(snapshot.cheques.length)} چک` : undefined}
+                onPress={() => navigateRoot(navigation, 'Obligations', { tab: 'cheques' })}
+              />
+              <SettingsNavRow
+                icon={Target}
+                tone="positive"
+                title="بودجه و هدف‌ها"
+                onPress={() => go('SettingsBudgets')}
+                last
+              />
+            </SettingsSection>
+
+            <SettingsSection title="نمایش">
+              <SettingsToggleRow
+                icon={Eye}
+                title="پنهان کردن مبالغ"
+                subtitle="تو جمع، عددها رو با •••• نشون بده"
+                value={settings.hideBalances}
+                onValueChange={v => updateSettings({ hideBalances: v })}
+              />
+              <SettingsNavRow
+                icon={Palette}
+                title={dict.settings.categories.appearance}
+                value={`${themeLabel} · ${dict.settings.accents[accent.id]}`}
+                onPress={() => go('SettingsAppearance')}
+                last
+              />
+            </SettingsSection>
+
+            <SettingsSection title="امنیت و یادآور">
+              <SettingsNavRow
+                icon={Lock}
+                tone="positive"
+                title="قفل برنامه"
+                subtitle="رمز یا اثر انگشت موقع باز کردن"
+                value={settings.appLockEnabled ? 'روشن' : 'خاموش'}
+                onPress={() => go('SettingsSecurity')}
+              />
+              <SettingsNavRow
+                icon={Bell}
+                tone="warn"
+                title={dict.settings.categories.notifications}
+                subtitle="یادآور شبانه، سررسید قسط و چک"
+                value={settings.notificationsEnabled ? `${n(notifCount)} روشن` : 'خاموش'}
+                onPress={() => go('SettingsNotifications')}
+              />
+              <SettingsNavRow icon={ShieldCheck} title="حریم خصوصی" subtitle="پیامک‌ها فقط روی همین گوشی می‌مونن" onPress={() => go('Privacy')} last />
+            </SettingsSection>
+
+            <SettingsSection title="داده">
+              <SettingsNavRow
+                icon={CloudUpload}
+                tone="brand"
+                title="پشتیبان و همگام‌سازی"
+                subtitle="فایل پشتیبان یا فضای ابری"
+                onPress={() => go('SettingsBackup')}
+              />
+              <SettingsNavRow
+                icon={FileSpreadsheet}
+                tone="positive"
+                title="خروجی گرفتن"
+                subtitle="همهٔ تراکنش‌ها یا یک بازه"
+                onPress={() => go('Export')}
+              />
+              <SettingsNavRow icon={Database} title="مدیریت داده" subtitle="پاک کردن پیامک‌های ناشناخته یا همهٔ داده‌ها" onPress={() => go('SettingsData')} />
+              <SettingsNavRow
+                icon={HeartPulse}
+                tone="warn"
+                title="سلامت داده"
+                subtitle="تطبیق موجودی، پیامک‌های بررسی‌نشده"
+                badge={healthIssues ? `${n(healthIssues)} مورد` : undefined}
+                onPress={() => go('DataHealth')}
+              />
+              <SettingsNavRow icon={LifeBuoy} title="راهنما و پشتیبانی" onPress={() => go('SettingsSupport')} />
+              <SettingsNavRow icon={Info} title={dict.settings.categories.about} onPress={() => go('SettingsAbout')} last={!__DEV__} />
+              {__DEV__ ? <SettingsNavRow icon={Wrench} title={dict.settings.categories.developer} onPress={() => go('SettingsDeveloper')} last /> : null}
+            </SettingsSection>
+          </>
         )}
+
+        <AppText style={[LAPIS_TYPE.caption, { color: p.faint, textAlign: 'center', marginTop: 4 }]}>
+          {`پولت — نسخهٔ ${toPersianDigits(APP_VERSION)}`}
+        </AppText>
       </ScrollView>
+      <LStatusScrim />
     </NightCanvas>
   );
 }

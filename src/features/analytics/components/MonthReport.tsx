@@ -5,7 +5,7 @@ import { AppText } from '../../../components/ui/AppText';
 import { MoneyText } from '../../../components/ui/MoneyText';
 import { PressScale } from '../../../components/ui/PressScale';
 import { useAppTheme } from '../../../theme/ThemeBridge';
-import { lapisPalette } from '../../../theme/lapis';
+import { LAPIS_RADIUS, lapisPalette, lapisShadow } from '../../../theme/lapis';
 import { interpolate, t } from '../../../i18n';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import { formatCompactToman } from '../../../utils/currency/money';
@@ -59,7 +59,7 @@ export function MonthReport({ snapshot, asOf, hidden }: { snapshot: FinanceSnaps
     });
   };
   const half = (inFlow: boolean) => (
-    <View style={{ flex: 1, borderRadius: 14, padding: 12, gap: 2, backgroundColor: inFlow ? p.positiveSoft : p.expenseSoft }}>
+    <View style={{ flex: 1, borderRadius: LAPIS_RADIUS.tile, padding: 12, gap: 2, backgroundColor: inFlow ? p.positiveSoft : p.expenseSoft }}>
       <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
         <AppText style={{ fontSize: 12, color: inFlow ? p.positive : p.expense, fontFamily: 'Vazirmatn-SemiBold' }}>
           {inFlow ? v.income : v.expense}
@@ -76,21 +76,17 @@ export function MonthReport({ snapshot, asOf, hidden }: { snapshot: FinanceSnaps
     <View
       style={{
         backgroundColor: p.surface,
-        borderRadius: 22,
-        padding: 14,
-        shadowColor: '#101840',
-        shadowOpacity: mode === 'light' ? 0.06 : 0,
-        shadowRadius: 14,
-        shadowOffset: { width: 0, height: 4 },
-        elevation: mode === 'light' ? 2 : 0,
+        borderRadius: LAPIS_RADIUS.card,
+        padding: 8,
+        ...lapisShadow(mode),
       }}>
-      <AppText style={{ fontSize: 12, color: p.muted, textAlign: 'right' }}>{r.label}</AppText>
-      <View style={{ flexDirection: 'row-reverse', gap: 8, marginTop: 10 }}>
+      <AppText style={{ fontSize: 12, color: p.muted, textAlign: 'right', margin: 8, marginBottom: 0 }}>{r.label}</AppText>
+      <View style={{ flexDirection: 'row-reverse', gap: 8, marginTop: 8 }}>
         {half(true)}
         {half(false)}
       </View>
       {!hidden && segs.length ? (
-        <>
+        <View style={{ marginHorizontal: 8 }}>
           <AppText style={{ fontSize: 12, color: p.text2, textAlign: 'right', marginTop: 16 }}>{v.per100}</AppText>
           <View style={{ flexDirection: 'row-reverse', height: 16, gap: 3, marginTop: 6 }}>
             {segs.map(s => (
@@ -104,10 +100,10 @@ export function MonthReport({ snapshot, asOf, hidden }: { snapshot: FinanceSnaps
               </AppText>
             ))}
           </View>
-        </>
+        </View>
       ) : null}
       {!hidden ? (
-        <View style={{ flexDirection: 'row-reverse', gap: 10, alignItems: 'center', backgroundColor: p.bg, borderRadius: 14, padding: 11, marginTop: 14 }}>
+        <View style={{ flexDirection: 'row-reverse', gap: 10, alignItems: 'center', backgroundColor: p.bg, borderRadius: LAPIS_RADIUS.tile, padding: 12, marginTop: 16 }}>
           <Trophy size={17} color={savedPct > 0 ? p.positive : p.muted} />
           <AppText style={{ flex: 1, fontSize: 12.5, lineHeight: 21, color: p.ink, textAlign: 'right' }}>{line}</AppText>
         </View>
@@ -115,7 +111,7 @@ export function MonthReport({ snapshot, asOf, hidden }: { snapshot: FinanceSnaps
       <PressScale
         onPress={() => void share()}
         accessibilityRole="button"
-        style={{ marginTop: 12, backgroundColor: p.ink, borderRadius: 14, paddingVertical: 12, flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', gap: 8 }}>
+        style={{ marginTop: 8, backgroundColor: p.ink, borderRadius: LAPIS_RADIUS.tile, minHeight: 48, flexDirection: 'row-reverse', justifyContent: 'center', alignItems: 'center', gap: 8 }}>
         <Share2 size={16} color={p.surface} />
         <AppText style={{ color: p.surface, fontSize: 13, fontFamily: 'Vazirmatn-SemiBold' }}>{v.share}</AppText>
       </PressScale>

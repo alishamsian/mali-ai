@@ -121,7 +121,7 @@ describe('buildSmartAlerts', () => {
     const snap = input({ transactions: [tx('w', 3_000_000, -2)] });
     const after = buildSmartAlerts(snap, allOn, new Set(), fridayNight).find(a => a.key.startsWith('weekly:'));
     expect(after?.at).toBeUndefined();
-    expect(after?.body).toContain('۳۰۰,۰۰۰');
+    expect(after?.body).toContain('۳۰۰٬۰۰۰');
     expect(
       buildSmartAlerts(snap, allOn, new Set([armedKey(before!.key)]), fridayNight).some(a => a.key.startsWith('weekly:')),
     ).toBe(false);

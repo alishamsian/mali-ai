@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from './types';
 import { navigateRoot } from './navigateRoot';
@@ -42,7 +42,7 @@ export function CalendarRedirect() {
 export function GoalsRedirect() {
   const navigation = useNavigation<Nav>();
   useEffect(() => {
-    navigateRoot(navigation, 'Budgets', { section: 'goals' });
+    navigateRoot(navigation, 'Main', { screen: 'Plan', params: { section: 'goals' } });
   }, [navigation]);
   return <View />;
 }
@@ -50,7 +50,7 @@ export function GoalsRedirect() {
 export function RecurringRedirect() {
   const navigation = useNavigation<Nav>();
   useEffect(() => {
-    navigateRoot(navigation, 'Budgets', { section: 'bills' });
+    navigateRoot(navigation, 'Main', { screen: 'Plan', params: { section: 'bills' } });
   }, [navigation]);
   return <View />;
 }
@@ -64,5 +64,15 @@ export function NotificationsRedirect() {
   useEffect(() => {
     navigateRoot(navigation, 'SettingsNotifications');
   }, [navigation]);
+  return <View />;
+}
+
+/** «بودجه و برنامه» now lives in the Plan tab; old links land there on the right section. */
+export function BudgetsRedirect() {
+  const navigation = useNavigation<Nav>();
+  const route = useRoute<RouteProp<RootStackParamList, 'Budgets'>>();
+  useEffect(() => {
+    navigateRoot(navigation, 'Main', { screen: 'Plan', params: { section: route.params?.section ?? 'budgets' } });
+  }, [navigation, route.params?.section]);
   return <View />;
 }

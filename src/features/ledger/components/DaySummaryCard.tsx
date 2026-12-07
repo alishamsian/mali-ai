@@ -1,148 +1,111 @@
 import React from 'react';
 import { View } from 'react-native';
-import { ArrowDownLeft, ArrowUpRight } from 'lucide-react-native';
+import { ArrowDownLeft, ArrowUpRight, Share2 } from 'lucide-react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { MoneyText } from '../../../components/ui/MoneyText';
-import { lapisPalette } from '../../../theme/lapis';
+import { PressScale } from '../../../components/ui/PressScale';
+import { LCard, LProgress, useLapis } from '../../../components/lapis/Lapis';
+import { LAPIS_FONT, LAPIS_RADIUS, LAPIS_TYPE } from '../../../theme/lapis';
 import { toPersianDigits } from '../../../utils/numbers/digits';
-import { useThemedStyles } from '../../../theme/useThemedStyles';
-import { useAppTheme } from '../../../theme/ThemeBridge';
-import { formatTomanLabel, type DisplayCurrency } from '../../../utils/currency/money';
+import { formatCompactToman, formatTomanLabel, type DisplayCurrency } from '../../../utils/currency/money';
 import { interpolate, t } from '../../../i18n';
 import type { DaySummary } from '../../../engine/insights/dailyLedger';
 
+/**
+ * The selected day at a glance: money out and in, and on today how much of the day's
+ * share of the budget is spent.
+ */
 export function DaySummaryCard({
   summary,
-  monthlyNet,
   budgetHint,
   hidden,
   currency,
   isToday,
+  prefix,
   dateLabel,
+  onShare,
 }: {
   summary: DaySummary;
-  monthlyNet: number;
   budgetHint: { remainingMonthRial: number; dailyAllowanceRial: number } | null;
   hidden: boolean;
   currency: DisplayCurrency;
   isToday: boolean;
+  /** «امروز —» or the weekday, shown before the date. */
+  prefix: string;
   dateLabel: string;
+  onShare?: () => void;
 }) {
-  const { mode } = useAppTheme();
-  const p = lapisPalette(mode);
+  const { p } = useLapis();
   const dict = t();
-  const v = dict.daily.v2;
-  const styles = useThemedStyles((_c, th) => ({
-    card: {
-      marginHorizontal: 16,
-      padding: 14,
-      gap: 10,
-      borderRadius: 20,
-      backgroundColor: p.surface,
-      shadowColor: '#101840',
-      shadowOpacity: mode === 'light' ? 0.06 : 0,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 4 },
-      elevation: mode === 'light' ? 2 : 0,
-    },
-    date: { color: p.muted, fontSize: 12, textAlign: 'right' },
-    halves: { flexDirection: 'row-reverse', gap: 8 },
-    half: { flex: 1, minWidth: 0, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, gap: 2 },
-    halfHead: { flexDirection: 'row-reverse', justifyContent: 'space-between' },
-    label: { fontSize: 12, fontFamily: th.typography.fontFamily.semibold },
-    amount: { fontSize: 20, fontFamily: th.typography.fontFamily.bold, width: '100%' },
-    count: { fontSize: 11, textAlign: 'right' },
-    track: { height: 8, borderRadius: 4, backgroundColor: p.tile, overflow: 'hidden', flexDirection: 'row-reverse' },
-    between: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-    detail: { fontSize: 11.5, color: p.muted, textAlign: 'right', lineHeight: 19 },
-    net: { fontSize: 12, fontFamily: th.typography.fontFamily.bold },
-  }));
-  const money = (value: number, sign = false) =>
-    hidden ? '••••' : formatTomanLabel(value, { sign, displayCurrency: currency });
+  const money = (value: number) => (hidden ? '••••' : formatTomanLabel(value, { displayCurrency: currency }));
   const share =
-    budgetHint && isToday && budgetHint.remainingMonthRial > 0
-      ? budgetHint.dailyAllowanceRial + summary.expenseRial
-      : null;
-  const ratio = share ? Math.min(1, summary.expenseRial / share) : 0;
+    budgetHint && isToday && budgetHint.remainingMonthRial > 0 ? budgetHint.dailyAllowanceRial + summary.expenseRial : null;
+  const ratio = share ? summary.expenseRial / share : 0;
+  const shareColor = ratio > 1 ? p.warn : ratio > 0.8 ? p.warn : p.positive;
+
+  const half = (kind: 'out' | 'in') => {
+    const out = kind === 'out';
+    const fg = out ? p.expense : p.positive;
+    const value = out ? summary.expenseRial : summary.incomeRial;
+    const Icon = out ? ArrowUpRight : ArrowDownLeft;
+    return (
+      <View style={{ flex: 1, minWidth: 0, borderRadius: LAPIS_RADIUS.tile, padding: 12, backgroundColor: out ? p.expenseSoft : p.positiveSoft }}>
+        <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
+          <AppText style={[LAPIS_TYPE.kicker, { color: fg }]}>{out ? dict.daily.expense : dict.daily.income}</AppText>
+          <Icon size={15} color={fg} />
+        </View>
+        <MoneyText align="right" style={[LAPIS_TYPE.figure, { color: fg, width: '100%' }]}>
+          {hidden ? '••••' : value ? `${out ? '−' : '+'}${money(value)}` : money(0)}
+        </MoneyText>
+      </View>
+    );
+  };
 
   return (
-    <View style={styles.card}>
-      <AppText style={styles.date}>{dateLabel}</AppText>
-      <View style={styles.halves}>
-        <View style={[styles.half, { backgroundColor: p.expenseSoft }]}>
-          <View style={styles.halfHead}>
-            <AppText style={[styles.label, { color: p.expense }]}>{dict.daily.expense}</AppText>
-            <ArrowUpRight size={15} color={p.expense} />
-          </View>
-          <MoneyText align="right" style={[styles.amount, { color: p.expense }]}>
-            {hidden ? '••••' : summary.expenseRial ? `−${money(summary.expenseRial)}` : money(0)}
-          </MoneyText>
-          <AppText style={[styles.count, { color: p.expense }]}>
-            {interpolate(v.expenseCount, { n: toPersianDigits(summary.expenseCount) })}
-          </AppText>
+    <LCard nested style={{ marginHorizontal: 16, marginTop: 12 }}>
+      <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', margin: 8, gap: 8 }}>
+        <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 4, flex: 1 }}>
+          {prefix ? <AppText style={[LAPIS_TYPE.cardTitle, { color: p.ink }]}>{prefix}</AppText> : null}
+          <AppText style={[LAPIS_TYPE.cardTitle, { color: p.ink }]}>{dateLabel}</AppText>
         </View>
-        <View style={[styles.half, { backgroundColor: p.positiveSoft }]}>
-          <View style={styles.halfHead}>
-            <AppText style={[styles.label, { color: p.positive }]}>{dict.daily.income}</AppText>
-            <ArrowDownLeft size={15} color={p.positive} />
-          </View>
-          <MoneyText align="right" style={[styles.amount, { color: p.positive }]}>
-            {hidden ? '••••' : summary.incomeRial ? `+${money(summary.incomeRial)}` : money(0)}
-          </MoneyText>
-          <AppText style={[styles.count, { color: p.positive }]}>
-            {interpolate(v.incomeCount, { n: toPersianDigits(summary.incomeCount) })}
-          </AppText>
-        </View>
+        <AppText style={[LAPIS_TYPE.caption, { color: p.muted }]}>
+          {interpolate(dict.daily.txCount, { count: toPersianDigits(summary.txCount) })}
+        </AppText>
+        {onShare ? (
+          <PressScale onPress={onShare} accessibilityRole="button" accessibilityLabel={dict.daily.share} hitSlop={10}>
+            <Share2 size={16} color={p.muted} />
+          </PressScale>
+        ) : null}
       </View>
-      {share && !hidden ? (
-        <>
-          <View style={styles.track}>
-            <View style={{ width: `${ratio * 100}%`, backgroundColor: p.expenseLine, borderRadius: 4 }} />
-          </View>
-          <AppText style={styles.detail}>
-            {interpolate(v.share, {
-              pct: toPersianDigits(Math.round(ratio * 100)),
-              amount: money(Math.max(0, share - summary.expenseRial)),
-            })}
-          </AppText>
-        </>
-      ) : null}
-      <View style={styles.between}>
-        <AppText style={styles.detail}>
-          {dict.daily.financialMonthNet}: {money(monthlyNet, true)}
-        </AppText>
-        <AppText
-          style={[
-            styles.net,
-            { color: hidden ? p.ink : summary.netRial < 0 ? p.expense : p.positive },
-          ]}>
-          {interpolate(v.net, { amount: money(summary.netRial, true) })}
-        </AppText>
+      <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+        {half('out')}
+        {half('in')}
       </View>
-      {summary.refundRial > 0 ? (
-        <AppText style={styles.detail}>
-          {dict.daily.refund}: {money(summary.refundRial)}
-        </AppText>
-      ) : null}
       {budgetHint && isToday ? (
-        <AppText
-          style={[
-            styles.detail,
-            !hidden && budgetHint.remainingMonthRial < 0 && { color: p.expense },
-          ]}>
-          {hidden
-            ? dict.daily.budgetHidden
-            : budgetHint.remainingMonthRial < 0
-            ? dict.daily.budgetOver
-            : budgetHint.remainingMonthRial === 0
-            ? dict.daily.budgetReached
-            : interpolate(dict.daily.budgetDaily, {
-                amount: formatTomanLabel(budgetHint.dailyAllowanceRial, {
-                  displayCurrency: currency,
-                }),
-              })}
-        </AppText>
-      ) : null}
-    </View>
+        <View style={{ margin: 8, marginTop: 12 }}>
+          {hidden ? (
+            <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'right' }]}>{dict.daily.budgetHidden}</AppText>
+          ) : share ? (
+            <>
+              <LProgress value={ratio} color={shareColor} />
+              <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', marginTop: 6 }}>
+                <AppText style={[LAPIS_TYPE.caption, { color: p.muted }]}>
+                  {`${toPersianDigits(Math.round(Math.min(ratio, 9.99) * 100))}٪ سهم امروز خرج شده`}
+                </AppText>
+                <AppText style={[LAPIS_TYPE.caption, { color: shareColor, fontFamily: LAPIS_FONT.semibold }]}>
+                  {ratio > 1 ? `${formatCompactToman(summary.expenseRial - share)} بیشتر` : `${formatCompactToman(share - summary.expenseRial)} مانده`}
+                </AppText>
+              </View>
+            </>
+          ) : (
+            <AppText style={[LAPIS_TYPE.caption, { color: budgetHint.remainingMonthRial < 0 ? p.expense : p.muted, textAlign: 'right' }]}>
+              {budgetHint.remainingMonthRial < 0 ? dict.daily.budgetOver : dict.daily.budgetReached}
+            </AppText>
+          )}
+        </View>
+      ) : (
+        <View style={{ height: 8 }} />
+      )}
+    </LCard>
   );
 }

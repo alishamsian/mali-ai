@@ -1,104 +1,82 @@
-import { ScreenHeader } from '../../../components/ui/ScreenHeader';
 import React from 'react';
-import { Pressable, StyleSheet, Switch, View } from 'react-native';
-import { ChevronLeft } from 'lucide-react-native';
-import { theme } from '../../../theme';
-import type { ThemeSnapshot } from '../../../theme/runtime';
-import { useAppTheme } from '../../../theme/ThemeBridge';
-import { useThemedStyles } from '../../../theme/useThemedStyles';
+import { Pressable, View } from 'react-native';
+import { ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react-native';
 import { AppText } from '../../../components/ui/AppText';
+import { PressScale } from '../../../components/ui/PressScale';
+import { LCard, LIconTile, LSwitch, useLapis } from '../../../components/lapis/Lapis';
+import { LAPIS_FONT, LAPIS_RADIUS, LAPIS_TYPE, type LapisTone } from '../../../theme/lapis';
 
-function createSettingsUiStyles(colors: ThemeSnapshot['colors'], t: typeof theme) {
-  return {
-    section: { marginBottom: 18 },
-    sectionTitle: {
-      textAlign: 'right' as const,
-      fontSize: 11,
-      color: colors.textMuted,
-      marginBottom: 8,
-      paddingHorizontal: 4,
-      letterSpacing: 0.4,
-    },
-    card: {
-      borderRadius: 18,
-      backgroundColor: 'rgba(255,255,255,0.035)',
-      borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.07)',
-      overflow: 'hidden' as const,
-    },
-    row: {
-      flexDirection: 'row' as const,
-      alignItems: 'center' as const,
-      justifyContent: 'space-between' as const,
-      paddingVertical: 11,
-      paddingHorizontal: 14,
-      gap: 12,
-    },
-    rowBorder: {
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: 'rgba(255,255,255,0.06)',
-    },
-    rowBody: { flex: 1, alignItems: 'flex-end' as const },
-    rowTitle: {
-      fontSize: 14,
-      textAlign: 'right' as const,
-      fontFamily: t.typography.fontFamily.semibold,
-    },
-    rowSub: {
-      marginTop: 3,
-      fontSize: 11,
-      color: colors.textMuted,
-      textAlign: 'right' as const,
-    },
-    header: {
-      flexDirection: 'row' as const,
-      alignItems: 'center' as const,
-      justifyContent: 'space-between' as const,
-      marginBottom: 16,
-    },
-    headerTitle: {
-      fontSize: 17,
-      fontFamily: t.typography.fontFamily.semibold,
-    },
-    back: { fontSize: 14, minWidth: 48 },
-  };
-}
-
+/** A titled group of rows on one card (the Lapis settings list). */
 export function SettingsSection({ title, children }: { title: string; children: React.ReactNode }) {
-  const styles = useThemedStyles(createSettingsUiStyles);
+  const { p } = useLapis();
   return (
-    <View style={styles.section}>
-      <AppText style={styles.sectionTitle}>{title}</AppText>
-      <View style={styles.card}>{children}</View>
+    <View style={{ marginBottom: 18 }}>
+      {title ? (
+        <AppText style={[LAPIS_TYPE.kicker, { color: p.muted, textAlign: 'right', marginBottom: 8, paddingHorizontal: 6 }]}>{title}</AppText>
+      ) : null}
+      <LCard style={{ paddingVertical: 2, paddingHorizontal: 14, overflow: 'hidden' }}>{children}</LCard>
     </View>
   );
 }
+
+function RowBody({ title, subtitle }: { title: string; subtitle?: string }) {
+  const { p } = useLapis();
+  return (
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <AppText style={[LAPIS_TYPE.label, { alignSelf: 'stretch', textAlign: 'right', color: p.ink, fontFamily: LAPIS_FONT.semibold }]}>{title}</AppText>
+      {subtitle ? (
+        <AppText style={[LAPIS_TYPE.caption, { alignSelf: 'stretch', textAlign: 'right', color: p.muted, marginTop: 1 }]}>{subtitle}</AppText>
+      ) : null}
+    </View>
+  );
+}
+
+const rowStyle = { flexDirection: 'row-reverse', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10 } as const;
 
 export function SettingsNavRow({
   title,
   subtitle,
   onPress,
   last,
+  icon,
+  tone = 'neutral',
+  value,
+  badge,
+  testID,
+  leading,
 }: {
   title: string;
   subtitle?: string;
   onPress: () => void;
   last?: boolean;
+  /** Custom leading element (bank logo) instead of an icon tile. */
+  leading?: React.ReactNode;
+  icon?: LucideIcon;
+  tone?: LapisTone;
+  /** Short current value shown before the chevron («روشن», «۴ حساب»). */
+  value?: string;
+  /** Amber count for things that need attention. */
+  badge?: string;
+  testID?: string;
 }) {
-  const { colors } = useAppTheme();
-  const styles = useThemedStyles(createSettingsUiStyles);
+  const { p } = useLapis();
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
-      style={[styles.row, !last && styles.rowBorder]}
+      testID={testID}
+      style={[rowStyle, !last && { borderBottomWidth: 1, borderBottomColor: p.line }]}
       accessibilityRole="button"
       accessibilityLabel={title}>
-      <ChevronLeft color={colors.textMuted} size={18} />
-      <View style={styles.rowBody}>
-        <AppText style={[styles.rowTitle, { color: colors.text }]}>{title}</AppText>
-        {subtitle ? <AppText style={styles.rowSub}>{subtitle}</AppText> : null}
-      </View>
-    </Pressable>
+      {leading ?? (icon ? <LIconTile icon={icon} tone={tone} size={36} /> : null)}
+      <RowBody title={title} subtitle={subtitle} />
+      {badge ? (
+        <View style={{ backgroundColor: p.warnSoft, borderRadius: LAPIS_RADIUS.pill, paddingHorizontal: 8, paddingVertical: 2 }}>
+          <AppText style={[LAPIS_TYPE.micro, { color: p.warn, fontFamily: LAPIS_FONT.semibold }]}>{badge}</AppText>
+        </View>
+      ) : null}
+      {value ? <AppText style={[LAPIS_TYPE.caption, { color: p.muted }]}>{value}</AppText> : null}
+      <ChevronLeft color={p.faint} size={18} />
+    </PressScale>
   );
 }
 
@@ -109,6 +87,8 @@ export function SettingsToggleRow({
   onValueChange,
   disabled,
   last,
+  icon,
+  tone = 'neutral',
 }: {
   title: string;
   subtitle?: string;
@@ -116,25 +96,28 @@ export function SettingsToggleRow({
   onValueChange: (v: boolean) => void;
   disabled?: boolean;
   last?: boolean;
+  icon?: LucideIcon;
+  tone?: LapisTone;
 }) {
-  const { colors } = useAppTheme();
-  const styles = useThemedStyles(createSettingsUiStyles);
+  const { p } = useLapis();
   return (
-    <View style={[styles.row, !last && styles.rowBorder]}>
-      <Switch
-        value={value}
-        onValueChange={onValueChange}
-        disabled={disabled}
-        trackColor={{ true: colors.primary }}
-      />
-      <View style={styles.rowBody}>
-        <AppText style={[styles.rowTitle, { color: colors.text }]}>{title}</AppText>
-        {subtitle ? <AppText style={styles.rowSub}>{subtitle}</AppText> : null}
+    <Pressable
+      disabled={disabled}
+      onPress={() => onValueChange(!value)}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value, disabled }}
+      accessibilityLabel={title}
+      style={[rowStyle, !last && { borderBottomWidth: 1, borderBottomColor: p.line }, disabled && { opacity: 0.5 }]}>
+      {icon ? <LIconTile icon={icon} tone={tone} size={36} /> : null}
+      <RowBody title={title} subtitle={subtitle} />
+      <View pointerEvents="none">
+        <LSwitch value={value} onChange={onValueChange} />
       </View>
-    </View>
+    </Pressable>
   );
 }
 
+/** Back button and title for settings sub-screens (inside a padded scroll view). */
 export function SettingsScreenHeader({
   title,
   backLabel,
@@ -144,6 +127,29 @@ export function SettingsScreenHeader({
   backLabel: string;
   onBack: () => void;
 }) {
-  // Same round back button and title as every other screen.
-  return <ScreenHeader title={title} onBack={onBack} backLabel={backLabel} />;
+  const { p, mode } = useLapis();
+  return (
+    <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+      <PressScale
+        onPress={onBack}
+        accessibilityRole="button"
+        accessibilityLabel={backLabel}
+        style={{
+          width: 44,
+          height: 44,
+          borderRadius: LAPIS_RADIUS.tile,
+          backgroundColor: p.surface,
+          alignItems: 'center',
+          justifyContent: 'center',
+          shadowColor: '#101840',
+          shadowOpacity: mode === 'light' ? 0.06 : 0,
+          shadowRadius: 14,
+          shadowOffset: { width: 0, height: 4 },
+          elevation: mode === 'light' ? 2 : 0,
+        }}>
+        <ChevronRight size={20} color={p.ink} />
+      </PressScale>
+      <AppText style={[LAPIS_TYPE.title, { flex: 1, color: p.ink, textAlign: 'right' }]}>{title}</AppText>
+    </View>
+  );
 }

@@ -7,7 +7,7 @@ import { MoneyText } from '../../../components/ui/MoneyText';
 import { PressScale } from '../../../components/ui/PressScale';
 import { useAppTheme } from '../../../theme/ThemeBridge';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
-import { lapisPalette } from '../../../theme/lapis';
+import { LAPIS_RADIUS, LAPIS_TYPE, lapisPalette, lapisShadow } from '../../../theme/lapis';
 import { interpolate, t } from '../../../i18n';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import type { DayPattern } from '../../../engine/insights/dayPattern';
@@ -41,22 +41,19 @@ export function DayCompareCard({
   const left = useRef(0);
   const box = useRef<View>(null);
   const styles = useThemedStyles((_c, th) => ({
-    head: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', marginHorizontal: 20, marginTop: 16, marginBottom: 6 },
-    kicker: { color: p.muted, fontSize: 12, fontFamily: th.typography.fontFamily.semibold },
-    tabs: { flexDirection: 'row-reverse', backgroundColor: p.tile, borderRadius: 10, padding: 2 },
-    tab: { paddingHorizontal: 11, paddingVertical: 4, borderRadius: 8 },
+    head: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', minHeight: 24, marginBottom: 12 },
+    kicker: { ...LAPIS_TYPE.cardTitle, color: p.ink, flexShrink: 1, textAlign: 'right' },
+    tabs: { flexDirection: 'row-reverse', backgroundColor: p.tile, borderRadius: LAPIS_RADIUS.tile, padding: 3 },
+    tab: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: LAPIS_RADIUS.thumb },
     tabOn: { backgroundColor: p.surface },
     tabText: { fontSize: 11.5, color: p.text2, fontFamily: th.typography.fontFamily.semibold },
     card: {
       marginHorizontal: 16,
-      padding: 14,
-      borderRadius: 20,
+      marginTop: 12,
+      padding: 16,
+      borderRadius: LAPIS_RADIUS.card,
       backgroundColor: p.surface,
-      shadowColor: '#101840',
-      shadowOpacity: mode === 'light' ? 0.06 : 0,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 4 },
-      elevation: mode === 'light' ? 2 : 0,
+      ...lapisShadow(mode),
     },
     row: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'flex-end' },
     muted: { color: p.muted, fontSize: 12, textAlign: 'right' },
@@ -64,7 +61,7 @@ export function DayCompareCard({
     usual: { color: p.muted, fontSize: 14, fontFamily: th.typography.fontFamily.bold },
     axis: { flexDirection: 'row-reverse', justifyContent: 'space-between', marginTop: 2 },
     axisText: { color: p.muted, fontSize: 10 },
-    note: { flexDirection: 'row-reverse', gap: 8, alignItems: 'center', backgroundColor: p.bg, borderRadius: 12, padding: 10, marginTop: 10 },
+    note: { flexDirection: 'row-reverse', gap: 8, alignItems: 'center', backgroundColor: p.bg, borderRadius: LAPIS_RADIUS.tile, padding: 12, marginTop: 12 },
     noteText: { flex: 1, color: p.text2, fontSize: 12, lineHeight: 20, textAlign: 'right' },
     cat: { marginBottom: 12, gap: 6 },
     catName: { color: p.ink, fontSize: 13 },
@@ -113,6 +110,7 @@ export function DayCompareCard({
 
   return (
     <View testID="daily-spend-trend">
+      <View style={styles.card}>
       <View style={styles.head}>
         <AppText style={styles.kicker}>{interpolate(v.compare, { weekday })}</AppText>
         <View style={styles.tabs}>
@@ -128,7 +126,6 @@ export function DayCompareCard({
           ))}
         </View>
       </View>
-      <View style={styles.card}>
         {tab === 'h' ? (
           <>
             <View style={styles.row}>

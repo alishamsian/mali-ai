@@ -6,6 +6,7 @@ import Animated, {
   FadeOutUp,
 } from 'react-native-reanimated';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
+import LinearGradient from 'react-native-linear-gradient';
 import { hapticTap } from '../../../utils/haptics';
 import { RollingNumber } from '../../../components/ui/RollingNumber';
 
@@ -14,7 +15,11 @@ const WHITE = '#FFFFFF';
 
 export type BalanceView = {
   key: string;
+  /** Short name on the chip row: «همه», «ملت», «نقد». */
+  chip: string;
   label: string;
+  /** This view's own 31-day offsets; the card's `offsets` when absent. */
+  offsets?: number[];
   rial: number;
   sub: string;
   /** Same line without amounts, for hidden mode. */
@@ -56,6 +61,7 @@ export function BalanceCard({
   live,
   onOpen,
   openLabel,
+  split,
 }: {
   views: BalanceView[];
   offsets: number[];
@@ -73,6 +79,8 @@ export function BalanceCard({
   live: { key: string; text: string } | null;
   onOpen: () => void;
   openLabel: string;
+  /** This month's money in and out, under the wave. */
+  split?: { incomeLabel: string; income: string; expenseLabel: string; expense: string; onPress: () => void };
 }) {
   const [index, setIndex] = useState(0);
   const [scrub, setScrub] = useState<number | null>(null);
@@ -80,9 +88,10 @@ export function BalanceCard({
   const [width, setWidth] = useState(0);
   const left = useRef(0);
   const waveRef = useRef<View>(null);
-  const view = views[index];
-  const last = offsets.length - 1;
-  const series = useMemo(() => offsets.map(o => view.rial + o), [offsets, view.rial]);
+  const view = views[Math.min(index, views.length - 1)];
+  const viewOffsets = view.offsets ?? offsets;
+  const last = viewOffsets.length - 1;
+  const series = useMemo(() => viewOffsets.map(o => view.rial + o), [viewOffsets, view.rial]);
   const wave = useMemo(() => (width ? wavePath(series, width) : null), [series, width]);
   const masked = hidden && !peek;
 
@@ -153,46 +162,44 @@ export function BalanceCard({
   const point = wave && scrub != null ? wave.pts[scrub] : null;
 
   return (
-    <View
-      style={{
-        marginHorizontal: 16,
-        marginBottom: 12,
-        borderRadius: 26,
-        backgroundColor: color,
-        overflow: 'hidden',
-        height: 206,
-      }}>
-      <Animated.View
-        entering={FadeInDown.duration(700)}
-        ref={waveRef}
-        onLayout={onWaveLayout}
-        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: WAVE_H }}
-        {...scrubber.panHandlers}>
-        {wave && !masked ? (
-          <Svg width={width} height={WAVE_H}>
-            <Path d={`${wave.d} L0 ${WAVE_H} L${width} ${WAVE_H}Z`} fill={WHITE} fillOpacity={0.1} />
-            <Path d={wave.d} stroke={WHITE} strokeOpacity={0.6} strokeWidth={2} fill="none" />
-            {point ? (
-              <>
-                <Line x1={point[0]} x2={point[0]} y1={0} y2={WAVE_H} stroke={WHITE} strokeOpacity={0.5} strokeDasharray="3 3" />
-                <Circle cx={point[0]} cy={point[1]} r={5.5} fill={color} stroke={WHITE} strokeWidth={2.5} />
-              </>
-            ) : (
-              <Circle cx={wave.pts[last][0] + 3} cy={wave.pts[last][1]} r={3.5} fill={WHITE} />
-            )}
-          </Svg>
-        ) : null}
-      </Animated.View>
+    <View style={{ marginHorizontal: 16, marginBottom: 12, borderRadius: 22, overflow: 'hidden' }}>
+      <LinearGradient
+        colors={[lighten(color), color]}
+        start={{ x: 0.85, y: 0 }}
+        end={{ x: 0.15, y: 1 }}
+        style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
+      />
+      <View pointerEvents="none" style={{ position: 'absolute', width: 220, height: 220, borderRadius: 110, left: -80, top: -110, backgroundColor: '#FFFFFF12' }} />
 
-      <View {...swipe.panHandlers} style={{ height: 132 }}>
+      <View {...swipe.panHandlers} style={{ paddingHorizontal: 16, paddingTop: 16 }}>
+        {views.length > 1 ? (
+          <View accessibilityRole="tablist" style={{ flexDirection: 'row-reverse', gap: 6 }}>
+            {views.map((v, i) => {
+              const on = i === index;
+              return (
+                <Pressable
+                  key={v.key}
+                  onPress={() => i !== index && go(i - index)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={v.label}
+                  style={{ height: 32, paddingHorizontal: 12, borderRadius: 99, justifyContent: 'center', backgroundColor: on ? WHITE : '#FFFFFF24' }}>
+                  <Text allowFontScaling={false} numberOfLines={1} style={{ color: on ? color : WHITE, fontSize: 12, fontFamily: 'Vazirmatn-SemiBold' }}>
+                    {v.chip}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
         <Pressable
           onPress={onOpen}
           onLongPress={hidden ? () => setPeek(true) : undefined}
           accessibilityRole="button"
           accessibilityLabel={openLabel}
-          style={{ flex: 1, paddingHorizontal: 20, paddingTop: 16 }}>
+          style={{ marginTop: views.length > 1 ? 14 : 0 }}>
           <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', minHeight: 24 }}>
-            <Text allowFontScaling={false} style={{ color: '#FFFFFFCC', fontSize: 12.5, fontFamily: 'Vazirmatn-Regular' }}>
+            <Text allowFontScaling={false} numberOfLines={1} style={{ flex: 1, color: '#FFFFFFBF', fontSize: 13, fontFamily: 'Vazirmatn-Regular', textAlign: 'right' }}>
               {label}
             </Text>
             {live ? (
@@ -220,32 +227,76 @@ export function BalanceCard({
                 style={{ width: 150, height: 22, borderRadius: 8, marginVertical: 14, backgroundColor: '#FFFFFF33' }}
               />
             ) : (
-              <RollingNumber text={formatFull(shownRial)} size={36} line={50} color={WHITE} />
+              <RollingNumber text={formatFull(shownRial)} size={32} line={48} color={WHITE} />
             )}
-            <Text allowFontScaling={false} style={{ color: '#FFFFFFCC', fontSize: 12.5, fontFamily: 'Vazirmatn-Regular', marginBottom: 12 }}>
+            <Text allowFontScaling={false} style={{ color: '#FFFFFFBF', fontSize: 13, fontFamily: 'Vazirmatn-Regular', marginBottom: 10 }}>
               {unit}
             </Text>
           </View>
-          <Text allowFontScaling={false} numberOfLines={1} style={{ color: '#FFFFFFE6', fontSize: 12, fontFamily: 'Vazirmatn-Regular', textAlign: 'right' }}>
-            {sub}
-          </Text>
+          {sub ? (
+            <View style={{ alignSelf: 'flex-end', ...pillStyle(false), paddingHorizontal: 10, paddingVertical: 2 }}>
+              <Text allowFontScaling={false} numberOfLines={1} style={{ color: WHITE, fontSize: 11, fontFamily: 'Vazirmatn-SemiBold' }}>
+                {sub}
+              </Text>
+            </View>
+          ) : null}
         </Pressable>
       </View>
 
-      <View style={{ position: 'absolute', left: 16, bottom: 12, flexDirection: 'row', gap: 5 }}>
-        {views.map((v, i) => (
-          <Pressable
-            key={v.key}
-            hitSlop={8}
-            onPress={() => i !== index && go(i - index)}
-            accessibilityRole="button"
-            accessibilityLabel={v.label}
-            style={{ width: i === index ? 18 : 6, height: 6, borderRadius: 3, backgroundColor: i === index ? WHITE : '#FFFFFF59' }}
-          />
-        ))}
-      </View>
+      <Animated.View
+        entering={FadeInDown.duration(700)}
+        ref={waveRef}
+        onLayout={onWaveLayout}
+        style={{ height: WAVE_H, marginTop: 4 }}
+        {...scrubber.panHandlers}>
+        {wave && !masked ? (
+          <Svg width={width} height={WAVE_H}>
+            <Path d={`${wave.d} L0 ${WAVE_H} L${width} ${WAVE_H}Z`} fill={WHITE} fillOpacity={0.1} />
+            <Path d={wave.d} stroke={WHITE} strokeOpacity={0.6} strokeWidth={2} fill="none" />
+            {point ? (
+              <>
+                <Line x1={point[0]} x2={point[0]} y1={0} y2={WAVE_H} stroke={WHITE} strokeOpacity={0.5} strokeDasharray="3 3" />
+                <Circle cx={point[0]} cy={point[1]} r={5.5} fill={color} stroke={WHITE} strokeWidth={2.5} />
+              </>
+            ) : (
+              <Circle cx={wave.pts[last][0] + 4} cy={wave.pts[last][1]} r={4.5} fill={color} stroke={WHITE} strokeWidth={2} />
+            )}
+          </Svg>
+        ) : null}
+      </Animated.View>
+
+      {split ? (
+        <View style={{ flexDirection: 'row-reverse', borderTopWidth: 1, borderTopColor: '#FFFFFF24' }}>
+          {[
+            [split.incomeLabel, split.income],
+            [split.expenseLabel, split.expense],
+          ].map(([k, val], i) => (
+            <Pressable
+              key={k}
+              onPress={split.onPress}
+              accessibilityRole="button"
+              accessibilityLabel={`${k} ${masked ? '' : val}`}
+              style={{ flex: 1, paddingHorizontal: 16, paddingVertical: 12, borderLeftWidth: i === 0 ? 1 : 0, borderLeftColor: '#FFFFFF24' }}>
+              <Text allowFontScaling={false} style={{ color: '#FFFFFFB3', fontSize: 11, lineHeight: 18, fontFamily: 'Vazirmatn-Regular', textAlign: 'right' }}>{k}</Text>
+              <Text allowFontScaling={false} numberOfLines={1} style={{ color: WHITE, fontSize: 16, lineHeight: 26, fontFamily: 'Vazirmatn-Bold', textAlign: 'right' }}>
+                {masked ? '••••' : val}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
+}
+
+/** A slightly lighter tint of the card colour, for the top of its gradient. */
+function lighten(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  const mix = (c: number) => Math.min(255, Math.round(c + (255 - c) * 0.1));
+  const r = mix((n >> 16) & 255);
+  const g = mix((n >> 8) & 255);
+  const b = mix(n & 255);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
 }
 
 function pillStyle(solid: boolean) {

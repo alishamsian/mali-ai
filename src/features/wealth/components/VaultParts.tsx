@@ -17,11 +17,12 @@ import { MoneyText } from '../../../components/ui/MoneyText';
 import { PressScale } from '../../../components/ui/PressScale';
 import { BankEmblem } from '../../../components/banks/BankEmblem';
 import { useAppTheme } from '../../../theme/ThemeBridge';
-import { lapisPalette } from '../../../theme/lapis';
+import { LAPIS_RADIUS, lapisPalette, lapisShadow } from '../../../theme/lapis';
 import { interpolate, t } from '../../../i18n';
 import { displayUnitLabel, formatCompactToman, formatTomanFromRial } from '../../../utils/currency/money';
 import { hapticTap } from '../../../utils/haptics';
 import { RollingNumber } from '../../../components/ui/RollingNumber';
+import { LCardHeader, LKicker } from '../../../components/lapis/Lapis';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import type { FinancialAccount } from '../../../types/finance';
 import type { NetWorthSnapshot, WealthRange } from '../../../types/wealth';
@@ -37,12 +38,8 @@ function usePalette() {
   const p = lapisPalette(mode);
   const card = {
     backgroundColor: p.surface,
-    borderRadius: 20,
-    shadowColor: '#101840',
-    shadowOpacity: mode === 'light' ? 0.06 : 0,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: mode === 'light' ? 2 : 0,
+    borderRadius: LAPIS_RADIUS.card,
+    ...lapisShadow(mode),
   } as const;
   return { p, card, mode };
 }
@@ -50,13 +47,7 @@ function usePalette() {
 const pct = (n: number) => `${n >= 0 ? '+' : '−'}${toPersianDigits(Math.round(Math.abs(n)))}٪`;
 
 export function Kicker({ title, end }: { title: string; end?: React.ReactNode }) {
-  const { p } = usePalette();
-  return (
-    <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', marginHorizontal: 20, marginTop: 18, marginBottom: 8 }}>
-      <AppText style={{ color: p.muted, fontSize: 12, fontFamily: SEMI }}>{title}</AppText>
-      {end}
-    </View>
-  );
+  return <LKicker title={title} end={end} />;
 }
 
 export type HeroSegment = 'own' | 'owed' | 'debt';
@@ -176,7 +167,7 @@ export function VaultHero({
   const figureColor = mode === 'debt' ? p.expense : mode === 'owed' ? p.positive : p.ink;
 
   return (
-    <View style={[card, { marginHorizontal: 16, padding: 16, borderRadius: 24 }]}>
+    <View style={[card, { marginHorizontal: 16, padding: 16, borderRadius: LAPIS_RADIUS.card }]}>
       <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', minHeight: 24 }}>
         <AppText style={{ color: p.muted, fontSize: 12.5, fontFamily: SEMI }}>{kicker}</AppText>
         {showNet && !hidden ? (
@@ -197,7 +188,7 @@ export function VaultHero({
             {value < 0 || mode === 'debt' ? (
               <AppText style={{ color: figureColor, fontSize: 31, lineHeight: 46, fontFamily: BOLD }}>−</AppText>
             ) : null}
-            <RollingNumber text={formatTomanFromRial(Math.abs(value))} size={31} line={46} color={figureColor} fast={hover != null} />
+            <RollingNumber text={formatTomanFromRial(Math.abs(value))} size={32} line={48} color={figureColor} fast={hover != null} />
           </View>
         )}
         <AppText style={{ color: p.muted, fontSize: 13, marginBottom: 10 }}>{displayUnitLabel()}</AppText>
@@ -254,14 +245,14 @@ export function VaultHero({
         ) : null}
       </View>
       {ranges.length > 1 ? (
-        <View style={{ flexDirection: 'row-reverse', alignSelf: 'flex-end', backgroundColor: p.tile, borderRadius: 12, padding: 3, marginTop: 6 }}>
+        <View style={{ flexDirection: 'row-reverse', alignSelf: 'flex-end', backgroundColor: p.tile, borderRadius: LAPIS_RADIUS.tile, padding: 3, marginTop: 6 }}>
           {ranges.map(r => (
             <PressScale
               key={r}
               onPress={() => onRange(r)}
               accessibilityRole="button"
               accessibilityState={{ selected: r === range }}
-              style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 9, backgroundColor: r === range ? p.ink : 'transparent' }}>
+              style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: LAPIS_RADIUS.thumb, backgroundColor: r === range ? p.ink : 'transparent' }}>
               <AppText style={{ fontSize: 11.5, fontFamily: SEMI, color: r === range ? p.surface : p.text2 }}>
                 {dict.wealth.ranges[r]}
               </AppText>
@@ -383,7 +374,7 @@ function WalletCard({
           </View>
           <AppText style={{ color: '#FFFFFFB3', fontSize: 11 }}>{sms}</AppText>
         </View>
-        <View style={{ width: 30, height: 22, borderRadius: 5, backgroundColor: '#D9C68C', marginTop: 14, marginBottom: 10, alignSelf: 'flex-end' }} />
+        <View style={{ width: 30, height: 22, borderRadius: LAPIS_RADIUS.marker, backgroundColor: '#D9C68C', marginTop: 14, marginBottom: 10, alignSelf: 'flex-end' }} />
         <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'flex-end' }}>
           <View style={{ alignItems: 'flex-end' }}>
             <AppText style={{ color: '#FFFFFFB3', fontSize: 11 }}>{v.balance}</AppText>
@@ -475,7 +466,7 @@ export function CashRow({
       onPress={onPress}
       accessibilityRole="button"
       style={[card, { marginHorizontal: 16, marginTop: 10, padding: 12, flexDirection: 'row-reverse', alignItems: 'center', gap: 12 }]}>
-      <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: p.positiveSoft, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 36, height: 36, borderRadius: LAPIS_RADIUS.icon, backgroundColor: p.positiveSoft, alignItems: 'center', justifyContent: 'center' }}>
         <Wallet size={20} color={p.positive} />
       </View>
       <View style={{ flex: 1, alignItems: 'flex-end' }}>
@@ -549,7 +540,7 @@ export function InvestmentTiles({
               accessibilityLabel={account.name}
               style={[card, { width: tileWidth, padding: 12, gap: 2, backgroundColor: gold && mode === 'light' ? '#FFF9EC' : p.surface }]}>
               <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
-                <View style={{ width: 32, height: 32, borderRadius: 11, backgroundColor: gold ? '#F6E7C1' : p.tile, alignItems: 'center', justifyContent: 'center' }}>
+                <View style={{ width: 36, height: 36, borderRadius: LAPIS_RADIUS.icon, backgroundColor: gold ? '#F6E7C1' : p.tile, alignItems: 'center', justifyContent: 'center' }}>
                   <Icon size={16} color={gold ? '#9A6B0A' : p.ink} />
                 </View>
                 {plPct != null && !hidden ? (
@@ -579,7 +570,7 @@ export function InvestmentTiles({
           onPress={onAdd}
           accessibilityRole="button"
           accessibilityLabel={dict.wealth.addAsset}
-          style={{ width: tileWidth, minHeight: 140, borderRadius: 20, borderWidth: 1.5, borderStyle: 'dashed', borderColor: p.faint, alignItems: 'center', justifyContent: 'center', gap: 4, padding: 12 }}>
+          style={{ width: tileWidth, minHeight: 140, borderRadius: LAPIS_RADIUS.card, borderWidth: 1.5, borderStyle: 'dashed', borderColor: p.faint, alignItems: 'center', justifyContent: 'center', gap: 4, padding: 12 }}>
           <Plus size={22} color={p.lapis} />
           <AppText style={{ color: p.lapis, fontSize: 12, textAlign: 'center' }}>{v.add}</AppText>
         </PressScale>
@@ -589,7 +580,7 @@ export function InvestmentTiles({
 }
 
 /** One stacked bar in lapis tones instead of a donut, with a short note when cash dominates. */
-export function AllocationBar({ slices, hidden }: { slices: AllocationSlice[]; hidden: boolean }) {
+export function AllocationBar({ slices, hidden, end }: { slices: AllocationSlice[]; hidden: boolean; end?: React.ReactNode }) {
   const { p, card } = usePalette();
   const dict = t();
   const tones = [p.lapis, '#6C77E4', '#A7AEF0', '#D5D9F8', '#E9EBFB'];
@@ -599,8 +590,8 @@ export function AllocationBar({ slices, hidden }: { slices: AllocationSlice[]; h
   const liquid = slices.filter(s => s.assetClass === 'cash' || s.assetClass === 'bank').reduce((s, x) => s + x.percent, 0);
   return (
     <>
-      <Kicker title={dict.vault.v2.allocation} />
-      <View style={[card, { marginHorizontal: 16, padding: 14 }]}>
+      <View style={[card, { marginHorizontal: 16, marginTop: 12, padding: 16 }]}>
+        <LCardHeader title={dict.vault.v2.allocation} end={end} />
         <View style={{ flexDirection: 'row-reverse', height: 14, borderRadius: 7, overflow: 'hidden', gap: 2 }}>
           {rows.map((row, i) => (
             <View key={row.key} style={{ flex: Math.max(0.5, row.percent), backgroundColor: tones[i] }} />
@@ -620,7 +611,7 @@ export function AllocationBar({ slices, hidden }: { slices: AllocationSlice[]; h
           ))}
         </View>
         {liquid >= 60 ? (
-          <View style={{ backgroundColor: p.bg, borderRadius: 12, padding: 10, marginTop: 10 }}>
+          <View style={{ backgroundColor: p.bg, borderRadius: LAPIS_RADIUS.tile, padding: 12, marginTop: 12 }}>
             <AppText style={{ color: p.text2, fontSize: 12, lineHeight: 20, textAlign: 'right' }}>{dict.vault.v2.cashHeavy}</AppText>
           </View>
         ) : null}
@@ -647,7 +638,7 @@ export function DebtsCard({
   }
   const row = (label: string, rial: number, out: boolean, last: boolean) => (
     <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, paddingVertical: 11, borderBottomWidth: last ? 0 : 1, borderBottomColor: p.line }}>
-      <View style={{ width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: out ? p.expenseSoft : p.positiveSoft }}>
+      <View style={{ width: 36, height: 36, borderRadius: LAPIS_RADIUS.icon, alignItems: 'center', justifyContent: 'center', backgroundColor: out ? p.expenseSoft : p.positiveSoft }}>
         {out ? <Landmark size={16} color={p.expense} /> : <HandCoins size={16} color={p.positive} />}
       </View>
       <AppText style={{ flex: 1, color: p.ink, fontSize: 13.5, textAlign: 'right' }}>{label}</AppText>
@@ -658,8 +649,8 @@ export function DebtsCard({
   );
   return (
     <>
-      <Kicker title={v.debtsTitle} />
-      <PressScale onPress={onPress} accessibilityRole="button" style={[card, { marginHorizontal: 16, paddingHorizontal: 14 }]}>
+      <PressScale onPress={onPress} accessibilityRole="button" style={[card, { marginHorizontal: 16, marginTop: 12, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }]}>
+        <LCardHeader title={v.debtsTitle} style={{ marginBottom: 4 }} />
         {owedRial ? row(v.youOwe, owedRial, true, !owedToMeRial) : null}
         {owedToMeRial ? row(v.owedYou, owedToMeRial, false, true) : null}
       </PressScale>

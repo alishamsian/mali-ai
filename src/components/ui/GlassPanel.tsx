@@ -1,46 +1,13 @@
 import React from 'react';
-import { StyleSheet, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
-import { useAppTheme } from '../../theme/ThemeBridge';
+import type { StyleProp, ViewProps, ViewStyle } from 'react-native';
+import { LCard } from '../lapis/Lapis';
 
-/**
- * A card: opaque white with a soft shadow in daylight («لاجورد»), solid surfaces in the
- * dark theme. `strong` marks the emphasised level (same white in daylight).
- */
+/** Legacy panel: now the one «لاجورد» card. `strong` and `radius` stay for old call sites. */
 export function GlassPanel({
-  strong = false,
-  radius = 28,
+  strong: _strong = false,
+  radius,
   style,
-  children,
   ...rest
 }: ViewProps & { strong?: boolean; radius?: number; style?: StyleProp<ViewStyle> }) {
-  const { colors, mode } = useAppTheme();
-  const light = mode === 'light';
-  return (
-    <View
-      style={[
-        styles.base,
-        {
-          borderRadius: radius,
-          backgroundColor: strong ? colors.glassStrong : colors.glass,
-          borderColor: colors.glassBorder,
-          shadowOpacity: light ? 0.06 : 0,
-          // Opaque white in daylight, so Android's elevation shadow is safe there.
-          elevation: light ? 2 : 0,
-        },
-        style,
-      ]}
-      {...rest}>
-      {children}
-    </View>
-  );
+  return <LCard style={[{ padding: 0 }, radius != null && radius < 22 ? { borderRadius: radius } : null, style]} {...rest} />;
 }
-
-// No Android `elevation`: on translucent views it paints a grey rectangle through the glass.
-const styles = StyleSheet.create({
-  base: {
-    borderWidth: 1,
-    shadowColor: '#101840',
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 4 },
-  },
-});

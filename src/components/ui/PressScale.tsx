@@ -19,7 +19,7 @@ export function PressScale({
       style={[style, anim]}
       onPressIn={e => {
         if (!reduced) {
-          scale.value = withSpring(0.97, { damping: 18, stiffness: 420 });
+          scale.value = withSpring(0.96, { damping: 18, stiffness: 420 });
         }
         rest.onPressIn?.(e);
       }}

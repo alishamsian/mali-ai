@@ -33,7 +33,7 @@ import { withSettingsDefaults } from '../lib/settingsDefaults';
 import { resolveBankName } from '../../banks/names';
 import { useSettings } from '../lib/useSettings';
 import { toPersianDigits } from '../../../utils/numbers/digits';
-import { toJalaliLabel } from '../../../utils/dates/jalali';
+import { addJalaliMonths, jalaliDayKey, toJalaliLabel, toJalaliMonthYear } from '../../../utils/dates/jalali';
 import {
   clearPinHash,
   hasStoredPin,
@@ -53,6 +53,10 @@ import { ACCENT_PRESETS } from '../../../theme/accentPresets';
 import { useAppTheme } from '../../../theme/ThemeBridge';
 import { formatCrashReport, getCrashLog } from '../../../services/crash/crashLog';
 import { APP_VERSION } from '../../../app/config/version';
+import { LButton, LCard, LChip, LStatusScrim, useLapis } from '../../../components/lapis/Lapis';
+import { LAPIS_FONT, LAPIS_TYPE } from '../../../theme/lapis';
+import { BankEmblem } from '../../../components/banks/BankEmblem';
+import { Bug, FlaskConical, HeartPulse, History, Inbox, Lock, MessageSquare, Plus, RefreshCw } from 'lucide-react-native';
 import { appDownloadUrl, DISTRIBUTION_CHANNEL, STORE_NAMES } from '../../../app/config/distribution';
 import { openAppDownloadPage, shareAppDownload } from '../../../services/update/distributionActions';
 import { isSupabaseConfigured } from '../../../services/supabase/client';
@@ -169,6 +173,7 @@ function Shell({ title, children }: { title: string; children: React.ReactNode }
         />
         {children}
       </ScrollView>
+      <LStatusScrim />
     </NightCanvas>
   );
 }
@@ -178,7 +183,6 @@ export function SettingsFinancialScreen() {
   const dict = t();
   const settings = useSettings();
   const update = useFinanceStore(s => s.updateSettings);
-  const { colors } = useAppTheme();
   return (
     <Shell title={dict.settings.categories.financial}>
       <SettingsSection title={dict.settings.sections.currency}>
@@ -204,18 +208,13 @@ export function SettingsFinancialScreen() {
       <SettingsSection title={dict.settings.sections.month}>
         <AppText style={styles.hint}>{dict.settings.monthStartHint}</AppText>
         <View style={styles.dayRow}>
-          {[1, 15, 21].map(d => (
-            <Pressable
+          {[1, 15, 21, 25].map(d => (
+            <LChip
               key={d}
+              label={toPersianDigits(String(d))}
+              selected={settings.financialMonthStartDay === d}
               onPress={() => update({ financialMonthStartDay: d })}
-              style={[styles.dayChip, settings.financialMonthStartDay === d && styles.dayChipOn]}>
-              <AppText
-                style={{
-                  color: settings.financialMonthStartDay === d ? colors.primary : colors.text,
-                }}>
-                {toPersianDigits(String(d))}
-              </AppText>
-            </Pressable>
+            />
           ))}
         </View>
       </SettingsSection>
@@ -227,12 +226,12 @@ export function SettingsBanksSmsScreen() {
   const styles = useThemedStyles(createCategoryStyles);
   const dict = t();
   const navigation = useNavigation<Nav>();
+  const { p: lp } = useLapis();
   const snapshot = useFinanceStore(s => s.snapshot);
   const smsSync = useFinanceStore(s => s.smsSync);
   const runSmsSync = useFinanceStore(s => s.runIncrementalSmsSync);
   const settings = withSettingsDefaults(snapshot.settings);
   const connections = settings.bankConnections ?? [];
-  const bankCount = connections.filter(c => c.verifiedSenders.length > 0).length;
   const unknown = snapshot.unknownSms.length;
   const review = snapshot.transactions.filter(tx => tx.needsReview && !tx.isConfirmed).length;
   const last = smsSync.lastResult;
@@ -271,111 +270,120 @@ export function SettingsBanksSmsScreen() {
     last &&
     `اسکن ${last.scannedCount} · تراکنش ${last.createdCount} · ناشناس ${last.unknownCount} · تکراری ${last.duplicateCount}`;
 
+  const sms = snapshot.transactions.filter(tx => tx.source === 'android_sms' || tx.source === 'ios_message_filter');
+  const monthKey = (iso: string) => jalaliDayKey(iso).slice(0, 7);
+  const months = Array.from({ length: 6 }, (_, i) => monthKey(addJalaliMonths(new Date().toISOString(), i - 5)));
+  const byMonth = months.map(m => {
+    const all = sms.filter(tx => monthKey(tx.transactionDate) === m);
+    const sure = all.filter(tx => tx.confidence >= 0.8 && !tx.needsReview).length;
+    return { total: all.length, pct: all.length ? Math.round((sure / all.length) * 100) : 0 };
+  });
+  const current = byMonth[5];
+  const currentMonth = toJalaliMonthYear(new Date().toISOString()).split(' ')[0];
+  const smsCount = (bankId: string) => {
+    const ids = new Set(snapshot.accounts.filter(a => a.bankId === bankId).map(a => a.id));
+    const own = sms.filter(tx => ids.has(tx.accountId));
+    const lastAt = own.reduce<string | undefined>((m, tx) => (!m || tx.transactionDate > m ? tx.transactionDate : m), undefined);
+    return { n: own.length, lastAt };
+  };
+  const pending = unknown + review;
+
   return (
     <Shell title={dict.settings.categories.banksSms}>
-      <SettingsSection title={dict.settings.sections.smsStatus}>
-        <SettingsNavRow
-          title={dict.health.title}
-          subtitle={dict.health.match}
-          onPress={() => navigateRoot(navigation, 'DataHealth')}
-        />
-        <SettingsNavRow
-          title={dict.settings.smsAccess}
-          subtitle={
-            settings.smsProcessingEnabled ? dict.settings.status.on : dict.settings.status.off
-          }
-          onPress={() => navigateSmsHub(navigation, settings.smsProcessingEnabled)}
-        />
-        <SettingsNavRow
-          title={dict.settings.lastScan}
-          subtitle={
-            settings.smsLastInboxAt
-              ? toJalaliLabel(settings.smsLastInboxAt)
-              : dict.settings.syncNever
-          }
-          onPress={() => {
-            if (settings.smsProcessingEnabled) {
-              void runSmsSync();
-            } else {
-              navigateSmsHub(navigation, false);
-            }
-          }}
-        />
-        {APP_FEATURES.devTools && syncDebug ? (
+      {settings.smsProcessingEnabled ? (
+        <LCard style={{ marginBottom: 18, gap: 12 }} testID="sms-auto-card">
+          <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
+            <View style={{ flex: 1 }}>
+              <AppText style={[LAPIS_TYPE.caption, { color: lp.muted, textAlign: 'right' }]}>خودکار تشخیص داده شد</AppText>
+              <AppText style={{ fontSize: 34, lineHeight: 46, fontFamily: LAPIS_FONT.bold, color: lp.ink, textAlign: 'right' }}>
+                {current.total ? `${toPersianDigits(current.pct)}٪` : '—'}
+              </AppText>
+              <AppText style={[LAPIS_TYPE.caption, { color: lp.text2, textAlign: 'right' }]}>
+                {current.total
+                  ? `${toPersianDigits(Math.round((current.pct * current.total) / 100))} از ${toPersianDigits(current.total)} پیامک ${currentMonth}`
+                  : `هنوز پیامکی از ${currentMonth} نیومده`}
+              </AppText>
+            </View>
+            <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-end', gap: 5, height: 64 }}>
+              {byMonth.map((m, i) => (
+                <View
+                  key={months[i]}
+                  style={{ width: 12, borderRadius: 4, height: Math.max(6, Math.round((m.pct / 100) * 64)), backgroundColor: i === 5 ? lp.lapis : lp.lapisSoft }}
+                />
+              ))}
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, borderTopWidth: 1, borderColor: lp.line, paddingTop: 10 }}>
+            <Lock size={12} color={lp.muted} />
+            <AppText style={[LAPIS_TYPE.caption, { flex: 1, color: lp.muted, textAlign: 'right' }]}>متن پیامک‌ها هیچ‌وقت از گوشیت بیرون نمی‌ره</AppText>
+          </View>
+        </LCard>
+      ) : (
+        <LCard style={{ marginBottom: 18, gap: 10 }}>
+          <AppText style={[LAPIS_TYPE.cardTitle, { color: lp.ink, textAlign: 'right' }]}>پردازش پیامک خاموشه</AppText>
+          <AppText style={[LAPIS_TYPE.caption, { color: lp.muted, textAlign: 'right', lineHeight: 20 }]}>
+            روشنش کن تا خرج‌ها از پیامک بانک خودکار ثبت بشن. متن پیامک‌ها از گوشیت بیرون نمی‌ره.
+          </AppText>
+          <LButton label="روشن کن" size="md" onPress={() => navigateSmsHub(navigation, false)} />
+        </LCard>
+      )}
+
+      {pending ? (
+        <SettingsSection title="">
           <SettingsNavRow
-            title="آخرین همگام‌سازی SMS (دیباگ)"
-            subtitle={syncDebug}
+            icon={Inbox}
+            tone="warn"
+            title="پیامک‌های منتظر تأیید"
+            subtitle={unknown ? `${toPersianDigits(unknown)} پیامک ناشناخته` : undefined}
+            badge={toPersianDigits(pending)}
             onPress={() => navigateRoot(navigation, 'ReviewInbox')}
+            last
           />
-        ) : null}
-        <SettingsNavRow
-          title={dict.settings.connectedBanks}
-          subtitle={`${toPersianDigits(String(bankCount))} ${dict.settings.bankUnit}`}
-          onPress={() => navigateRoot(navigation, 'SmsSetup')}
-        />
-        <SettingsNavRow
-          title={dict.settings.unknownSms}
-          subtitle={toPersianDigits(String(unknown))}
-          onPress={() => navigateRoot(navigation, 'ReviewInbox')}
-        />
-        <SettingsNavRow
-          title={dict.settings.needsReview}
-          subtitle={toPersianDigits(String(review))}
-          onPress={() => navigateRoot(navigation, 'ReviewInbox')}
-          last
-        />
-      </SettingsSection>
-      <SettingsSection title={dict.sms.verifiedSendersSection}>
+        </SettingsSection>
+      ) : null}
+
+      <SettingsSection title="بانک‌های تو">
         {connections.map(conn => {
-          const senders =
-            conn.verifiedSenders?.map(s => s.sender).join(' · ') || dict.sms.pendingSender;
+          const senders = conn.verifiedSenders?.map(x => `«${x.sender}»`).join('، ') || dict.sms.pendingSender;
+          const c = smsCount(conn.bankId);
           return (
             <SettingsNavRow
               key={conn.id}
+              leading={<BankEmblem bankId={conn.bankId} size={36} />}
               title={resolveBankName(conn.bankId)}
-              subtitle={senders}
+              subtitle={`${senders}${c.n ? ` — ${toPersianDigits(c.n)} پیامک` : ''}${c.lastAt ? ` — آخری ${toJalaliLabel(c.lastAt)}` : ''}`}
               onPress={() => navigateRoot(navigation, 'BankSendersManage', { bankId: conn.bankId })}
-              last={false}
             />
           );
         })}
-        <SettingsNavRow
-          title={dict.sms.addBankConnection}
-          subtitle={dict.sms.connectBankHint}
-          onPress={() => navigateRoot(navigation, 'SmsSetup')}
-          last
-        />
+        <SettingsNavRow icon={Plus} tone="brand" title={dict.sms.addBankConnection} subtitle={dict.sms.connectBankHint} onPress={() => navigateRoot(navigation, 'SmsSetup')} last />
       </SettingsSection>
+
       <SettingsSection title={dict.settings.sections.actions}>
-        <SettingsNavRow
-          title={dict.settings.openSmsSetup}
-          onPress={() => navigateRoot(navigation, 'SmsSetup')}
-        />
         {settings.smsProcessingEnabled ? (
           <SettingsNavRow
-            title={dict.settings.olderHistory}
-            subtitle={
-              smsSync.status === 'scanning' && smsSync.message
-                ? smsSync.message
-                : dict.settings.olderHistoryHint
-            }
-            onPress={importOlder}
+            icon={RefreshCw}
+            tone="brand"
+            title={dict.sms.scanInbox}
+            subtitle={smsSync.status === 'scanning' ? smsSync.message ?? '…' : `${dict.settings.lastScan}: ${settings.smsLastInboxAt ? toJalaliLabel(settings.smsLastInboxAt) : dict.settings.syncNever}`}
+            onPress={() => void runSmsSync()}
           />
         ) : null}
         {settings.smsProcessingEnabled ? (
-          <PrimaryButton label={dict.sms.scanInbox} onPress={() => void runSmsSync()} />
+          <SettingsNavRow icon={History} title={dict.settings.olderHistory} subtitle={dict.settings.olderHistoryHint} onPress={importOlder} />
         ) : null}
+        <SettingsNavRow
+          icon={MessageSquare}
+          title={dict.settings.smsAccess}
+          value={settings.smsProcessingEnabled ? 'روشن' : 'خاموش'}
+          onPress={() => navigateSmsHub(navigation, settings.smsProcessingEnabled)}
+        />
+        <SettingsNavRow icon={HeartPulse} tone="warn" title={dict.health.title} subtitle={dict.health.match} onPress={() => navigateRoot(navigation, 'DataHealth')} last={!APP_FEATURES.devTools} />
         {APP_FEATURES.devTools ? (
           <>
-            <SettingsNavRow
-              title={dict.settings.openSmsTest}
-              onPress={() => navigateRoot(navigation, 'SmsTest')}
-            />
-            <SettingsNavRow
-              title={dict.settings.openParserLab}
-              onPress={() => navigateRoot(navigation, 'SmsParserLab')}
-              last
-            />
+            {syncDebug ? <SettingsNavRow icon={Bug} title="آخرین همگام‌سازی (دیباگ)" subtitle={syncDebug} onPress={() => navigateRoot(navigation, 'ReviewInbox')} /> : null}
+            <SettingsNavRow icon={FlaskConical} title={dict.settings.openSmsTest} onPress={() => navigateRoot(navigation, 'SmsTest')} />
+            <SettingsNavRow icon={FlaskConical} title={dict.settings.openParserLab} onPress={() => navigateRoot(navigation, 'SmsParserLab')} last />
           </>
         ) : null}
       </SettingsSection>
@@ -1052,7 +1060,7 @@ export function SettingsBackupScreen() {
       <View style={{ height: 12 }} />
       <PrimaryButton
         label={dict.settings.exportCsv}
-        onPress={() => void exportTransactionCsv(snapshot.transactions, snapshot.accounts)}
+        onPress={() => navigateRoot(navigation, 'Export')}
       />
       <View style={{ height: 12 }} />
       <SettingsNavRow
@@ -1392,6 +1400,8 @@ export function SettingsSupportScreen() {
   const styles = useThemedStyles(createCategoryStyles);
   const dict = t();
   const navigation = useNavigation<Nav>();
+  const crashReportsEnabled = useSettings().crashReportsEnabled;
+  const update = useFinanceStore(st => st.updateSettings);
   const downloadUrl = appDownloadUrl();
   return (
     <Shell title={dict.settings.categories.support}>
@@ -1425,6 +1435,12 @@ export function SettingsSupportScreen() {
               title: dict.crash.reportShareTitle,
             });
           }}
+        />
+        <SettingsToggleRow
+          title={dict.crash.autoSend}
+          subtitle={dict.crash.autoSendHint}
+          value={Boolean(crashReportsEnabled)}
+          onValueChange={v => update({ crashReportsEnabled: v })}
         />
         <SettingsNavRow
           title={dict.settings.privacyPolicy}

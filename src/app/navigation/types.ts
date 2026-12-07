@@ -9,6 +9,7 @@ export type MainTabParamList = {
   AddTab: undefined;
   Transactions: undefined;
   Vault: undefined;
+  Plan: { section?: BudgetHubSection } | undefined;
   Analytics: { section?: AnalyticsHubSection; calendarDayKey?: string } | undefined;
 };
 
@@ -49,6 +50,8 @@ export type RootStackParamList = {
   VoiceEntry: undefined;
   Search: undefined;
   DataHealth: undefined;
+  Export: undefined;
+  Categories: undefined;
   Budgets: { section?: BudgetHubSection } | undefined;
   Insights: undefined;
   Analytics: { section?: AnalyticsHubSection; calendarDayKey?: string } | undefined;
@@ -82,7 +85,7 @@ export type RootStackParamList = {
   SmsParserLab: undefined;
   Recurring: undefined;
   Goals: undefined;
-  Obligations: undefined;
+  Obligations: { tab?: 'dues' | 'plans' | 'cheques' | 'debts' | 'balance' } | undefined;
   AddObligation: undefined;
   CinematicBalance: undefined;
   Privacy: undefined;

@@ -21,6 +21,7 @@ import { bootstrapStorage, getStorageDriver } from '../../database/drivers/stora
 import { FinanceRepository, bindRepository } from '../../database/repositories/financeRepository';
 import { withSettingsDefaults } from '../../features/settings/lib/settingsDefaults';
 import { setDisplayCurrencyPreference } from '../../utils/currency/money';
+import { jalaliDayKey } from '../../utils/dates/jalali';
 import type {
   Budget,
   BudgetCategory,
@@ -87,6 +88,7 @@ import {
 import { applyUserTheme } from '../../theme/runtime';
 import { SCHEMA_VERSION } from '../../database/schema/snapshot';
 import { attachCrashLogStorage } from '../../services/crash/crashLog';
+import { applyCrashReporting } from '../../services/crash/crashReporting';
 
 const NAV_STATE_KEY = 'mali.nav.state.v1';
 
@@ -433,6 +435,10 @@ interface FinanceState {
   upsertGoal: (goal: MoneyGoal) => void;
   deleteGoal: (id: string) => void;
   contributeGoal: (id: string, amountRial: number) => void;
+  /** Turns a goal's monthly automatic deposit on (amount) or off (undefined). */
+  setGoalAutoDeposit: (id: string, amountRial: number | undefined) => void;
+  /** Adds this month's automatic deposits that have not been added yet. */
+  applyGoalAutoDeposits: () => void;
   upsertRecurring: (item: RecurringTransaction) => void;
   upsertInstallmentPlan: (plan: InstallmentPlan) => void;
   deleteInstallmentPlan: (id: string) => void;
@@ -577,6 +583,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
           accentId: withGuest.settings.accentId,
         });
         pushVerifiedSendersToNative(withGuest.settings);
+        applyCrashReporting(Boolean(withGuest.settings.crashReportsEnabled));
         set({ hydrated: true, backupRestorePointAvailable: db.hasRestorePoint() });
       })().finally(() => {
         hydrating = null;
@@ -930,6 +937,9 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     const snapshot = liveSnapshot(get);
     const settings = withSettingsDefaults({ ...snapshot.settings, ...patch });
     persistSet(set, { ...snapshot, settings });
+    if (patch.crashReportsEnabled !== undefined) {
+      applyCrashReporting(patch.crashReportsEnabled);
+    }
     if (patch.bankConnections != null || patch.selectedBankIds != null) {
       pushVerifiedSendersToNative(settings);
     }
@@ -1049,10 +1059,55 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       ...snapshot,
       goals: snapshot.goals.map(g =>
         g.id === id
-          ? { ...g, savedRial: g.savedRial + amountRial, updatedAt: new Date().toISOString() }
+          ? {
+              ...g,
+              savedRial: g.savedRial + amountRial,
+              deposits: [...(g.deposits ?? []), { at: new Date().toISOString(), rial: amountRial }].slice(-120),
+              updatedAt: new Date().toISOString(),
+            }
           : g,
       ),
     });
+  },
+  setGoalAutoDeposit: (id, amountRial) => {
+    const snapshot = liveSnapshot(get);
+    persistSet(set, {
+      ...snapshot,
+      goals: snapshot.goals.map(g =>
+        g.id === id
+          ? {
+              ...g,
+              autoMonthlyRial: amountRial && amountRial > 0 ? amountRial : undefined,
+              // Turning it on this month counts as this month: the first deposit lands next month.
+              autoLastMonth: amountRial ? jalaliDayKey(new Date()).slice(0, 7) : g.autoLastMonth,
+              updatedAt: new Date().toISOString(),
+            }
+          : g,
+      ),
+    });
+  },
+  applyGoalAutoDeposits: () => {
+    const snapshot = liveSnapshot(get);
+    const month = jalaliDayKey(new Date()).slice(0, 7);
+    let changed = false;
+    const goals = snapshot.goals.map(g => {
+      if (!g.autoMonthlyRial || g.autoLastMonth === month || g.savedRial >= g.targetRial) {
+        return g;
+      }
+      changed = true;
+      const rial = Math.min(g.autoMonthlyRial, g.targetRial - g.savedRial);
+      const at = new Date().toISOString();
+      return {
+        ...g,
+        savedRial: g.savedRial + rial,
+        deposits: [...(g.deposits ?? []), { at, rial, auto: true }].slice(-120),
+        autoLastMonth: month,
+        updatedAt: at,
+      };
+    });
+    if (changed) {
+      persistSet(set, { ...snapshot, goals });
+    }
   },
   upsertInstallmentPlan: plan => {
     const snapshot = liveSnapshot(get);

@@ -161,8 +161,20 @@ export interface MoneyGoal {
   targetRial: number;
   savedRial: number;
   deadline?: string;
+  /** Every deposit, for the monthly deposit streak. */
+  deposits?: GoalDeposit[];
+  /** Set aside automatically at the start of each month. */
+  autoMonthlyRial?: number;
+  /** Jalali «YYYY-MM» of the last automatic deposit. */
+  autoLastMonth?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface GoalDeposit {
+  at: string;
+  rial: number;
+  auto?: boolean;
 }
 
 export interface TransferLink {
@@ -325,6 +337,8 @@ export interface UserSettings {
   lastSmsScanFailure?: 'error' | 'permission';
   appLockEnabled: boolean;
   biometricUnlock?: boolean;
+  /** Opt-in: upload crash reports (error text and stack only) to the cloud. Off by default. */
+  crashReportsEnabled?: boolean;
   firstSmsWinReady?: boolean;
   firstSmsWinDismissed?: boolean;
   /** Sample data shown before SMS connect */
@@ -354,6 +368,10 @@ export interface UserSettings {
   usdRateAt?: string;
   /** Target share per allocation bucket, in percent (sums to 100). */
   allocationTargets?: Partial<Record<'cash' | 'gold' | 'fx' | 'equity' | 'other', number>>;
+  /** User-picked colour (palette index) and icon (key) per category. */
+  categoryStyles?: Partial<Record<CategoryId, { hue?: number; icon?: string }>>;
+  /** Order of expense categories in pickers. */
+  categoryOrder?: CategoryId[];
   defaultAccountId?: string;
   insightsEnabled?: boolean;
   autoPriceUpdates?: boolean;

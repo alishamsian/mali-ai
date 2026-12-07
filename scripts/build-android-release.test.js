@@ -95,6 +95,17 @@ describe('release packaging', () => {
     fs.mkdirSync(path.join(dir, 'src/app/config'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'android/app/build.gradle'), 'versionName "1.23.0"\nversionCode 34');
     fs.writeFileSync(path.join(dir, 'src/app/config/version.ts'), "export const APP_VERSION = '1.22.0';");
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version: '1.23.0' }));
     expect(() => readVersion(dir)).toThrow(/must match/);
+  });
+  it('rejects a package.json version that lags behind the release', () => {
+    fs.mkdirSync(path.join(dir, 'android/app'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'src/app/config'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'android/app/build.gradle'), 'versionName "1.25.0"\nversionCode 36');
+    fs.writeFileSync(path.join(dir, 'src/app/config/version.ts'), "export const APP_VERSION = '1.25.0';");
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version: '0.1.0' }));
+    expect(() => readVersion(dir)).toThrow(/must match/);
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version: '1.25.0' }));
+    expect(readVersion(dir)).toEqual({ versionName: '1.25.0', versionCode: 36 });
   });
 });

@@ -31,7 +31,7 @@ export function Badge({
 
   const toneStyle: Record<BadgeTone, { bg: string; border: string; color: string }> = {
     brand: { bg: 'rgba(59,232,197,0.12)', border: 'rgba(59,232,197,0.35)', color: colors.primary },
-    gold: { bg: 'rgba(212,180,131,0.12)', border: 'rgba(212,180,131,0.35)', color: colors.filament },
+    gold: { bg: 'rgba(51,65,214,0.08)', border: 'rgba(51,65,214,0.2)', color: colors.filament },
     warn: { bg: 'rgba(232,195,106,0.14)', border: 'rgba(232,195,106,0.4)', color: colors.warning },
     muted: { bg: 'rgba(255,255,255,0.06)', border: colors.border, color: colors.textMuted },
   };

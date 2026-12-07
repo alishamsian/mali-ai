@@ -1,11 +1,12 @@
 import React from 'react';
 import { View } from 'react-native';
 import { Banknote, Landmark } from 'lucide-react-native';
+import { LCardHeader } from '../../../components/lapis/Lapis';
 import { AppText } from '../../../components/ui/AppText';
 import { MoneyText } from '../../../components/ui/MoneyText';
 import { useAppTheme } from '../../../theme/ThemeBridge';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
-import { lapisPalette } from '../../../theme/lapis';
+import { LAPIS_RADIUS, lapisPalette, lapisShadow } from '../../../theme/lapis';
 import { t } from '../../../i18n';
 
 export type DayAccountRow = {
@@ -32,21 +33,19 @@ export function DayAccountsCard({
   const p = lapisPalette(mode);
   const dict = t();
   const styles = useThemedStyles((_c, th) => ({
-    kicker: { color: p.muted, fontSize: 12, fontFamily: th.typography.fontFamily.semibold, textAlign: 'right', marginHorizontal: 20, marginTop: 16, marginBottom: 6 },
     card: {
       marginHorizontal: 16,
-      paddingHorizontal: 14,
-      borderRadius: 20,
+      marginTop: 12,
+      paddingHorizontal: 16,
+      paddingTop: 16,
+      paddingBottom: 4,
+      borderRadius: LAPIS_RADIUS.card,
       backgroundColor: p.surface,
-      shadowColor: '#101840',
-      shadowOpacity: mode === 'light' ? 0.06 : 0,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 4 },
-      elevation: mode === 'light' ? 2 : 0,
+      ...lapisShadow(mode),
     },
-    row: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10, paddingVertical: 10 },
+    row: { flexDirection: 'row-reverse', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10 },
     line: { borderBottomWidth: 1, borderBottomColor: p.line },
-    icon: { width: 34, height: 34, borderRadius: 11, backgroundColor: p.tile, alignItems: 'center', justifyContent: 'center' },
+    icon: { width: 36, height: 36, borderRadius: LAPIS_RADIUS.icon, backgroundColor: p.tile, alignItems: 'center', justifyContent: 'center' },
     text: { flex: 1, alignItems: 'flex-end' },
     name: { color: p.ink, fontSize: 13.5, fontFamily: th.typography.fontFamily.semibold, textAlign: 'right' },
     sub: { color: p.muted, fontSize: 11.5, textAlign: 'right' },
@@ -58,8 +57,8 @@ export function DayAccountsCard({
   }
   return (
     <>
-      <AppText style={styles.kicker}>{dict.daily.v2.accounts}</AppText>
       <View style={styles.card}>
+        <LCardHeader title={dict.daily.v2.accounts} style={{ marginBottom: 4 }} />
         {rows.map((row, i) => {
           const Icon = row.cash ? Banknote : Landmark;
           return (

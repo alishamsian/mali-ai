@@ -63,11 +63,11 @@ describe('AddTransactionScreen', () => {
     try {
       renderScreen();
       typeAmount(['۱', '۲', '۳', '۴']);
-      expect(screen.getByText('۱,۲۳۴')).toBeTruthy();
-      expect(screen.getByText(`${fa.add.saveExpense} · ۱,۲۳۴ تومان`)).toBeTruthy();
+      expect(screen.getByText('۱٬۲۳۴')).toBeTruthy();
+      expect(screen.getByText(`${fa.add.saveExpense} · ۱٬۲۳۴ تومان`)).toBeTruthy();
       pressSave();
       expect(manualTxs()[0].amountRial).toBe(12_340);
-      expect(screen.getByText(/۱,۲۳۴ تومان ·/)).toBeTruthy();
+      expect(screen.getByText(/۱٬۲۳۴ تومان ·/)).toBeTruthy();
       fireEvent.press(screen.getByText(fa.add.undo));
     } finally {
       setDisplayCurrencyPreference('IRT');
@@ -80,7 +80,7 @@ describe('AddTransactionScreen', () => {
     try {
       renderScreen();
       typeAmount(['۱', '۰۰۰']);
-      expect(screen.getByText(/−۱,۰۰۰/)).toBeTruthy();
+      expect(screen.getByText(/−۱٬۰۰۰/)).toBeTruthy();
     } finally {
       cleanup();
       useFinanceStore.setState({ snapshot: previous });

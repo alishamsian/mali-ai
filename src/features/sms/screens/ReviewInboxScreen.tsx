@@ -1,14 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { FlashList } from '@shopify/flash-list';
+import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, ChevronRight, MessageSquareWarning, Trash2 } from 'lucide-react-native';
+import { Check, CheckCheck, Landmark, Lock, MessageSquareWarning, Sparkles, Square, SquareCheck } from 'lucide-react-native';
 import { AppText } from '../../../components/ui/AppText';
-import { GlassPanel } from '../../../components/ui/GlassPanel';
 import { NightCanvas } from '../../../components/ui/NightCanvas';
 import { PressScale } from '../../../components/ui/PressScale';
-import { EmptyState } from '../../../components/feedback/EmptyState';
-import { categoryIcons } from '../../../components/lists/TransactionRow';
+import { TransactionRow } from '../../../components/lists/TransactionRow';
+import {
+  LAmount,
+  LButton,
+  LCard,
+  LCardHeader,
+  LChip,
+  LHeader,
+  LLink,
+  LPill,
+  LRow,
+  LStatusScrim,
+  LSwitch,
+  useLapis,
+} from '../../../components/lapis/Lapis';
+import { LAPIS_FONT, LAPIS_ON_HERO, LAPIS_RADIUS, LAPIS_TYPE } from '../../../theme/lapis';
 import { interpolate, t } from '../../../i18n';
 import { formatTomanFromRial } from '../../../utils/currency/money';
 import { toPersianDigits } from '../../../utils/numbers/digits';
@@ -17,21 +29,15 @@ import { hapticSuccess, hapticTap } from '../../../utils/haptics';
 import { selectReviewItems, useFinanceStore } from '../../../store/finance/store';
 import { appToast } from '../../../components/ui/AppAlert';
 import { findCrossSourceCandidates } from '../../../engine/duplicate/crossSource';
+import { isTransferLike } from '../../../engine/insights/analytics';
 import { canConfirmReviewInBatch, reviewNeedsAccountCheck } from '../review/reviewAccounts';
-import { useAppTheme } from '../../../theme/ThemeBridge';
-import { theme } from '../../../theme';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../../app/navigation/types';
-import type { CategoryId, Transaction, UnknownSmsRecord } from '../../../types/finance';
+import type { CategoryId, Transaction } from '../../../types/finance';
 
-/** One tap files the transaction; the full list is behind «بیشتر» (details screen). */
+/** The suggestion first, then these; the full list is behind «بیشتر» (details screen). */
 const QUICK_CATEGORIES: CategoryId[] = ['food', 'shopping', 'transport', 'bills'];
 const UNDO_MS = 5000;
-
-type Row =
-  | { kind: 'header'; id: string; title: string }
-  | { kind: 'tx'; id: string; tx: Transaction }
-  | { kind: 'unknown'; id: string; item: UnknownSmsRecord };
 
 type Undo = { label: string; restore: () => void };
 
@@ -48,13 +54,19 @@ function reasonLabel(code: string, dict: ReturnType<typeof t>): string {
   return dict.sms.reasonOther;
 }
 
+const shortBank = (name: string) => name.replace(/^بانک\s*/, '').trim();
+
+/**
+ * Bank SMS review, one message at a time: what the bank said, what we understood, a
+ * category to file it under, then «تأیید و بعدی». Below it, what was filed on its own today.
+ */
 export function ReviewInboxScreen({
   navigation,
 }: {
   navigation: NativeStackNavigationProp<RootStackParamList>;
 }) {
   const insets = useSafeAreaInsets();
-  const { colors } = useAppTheme();
+  const { p } = useLapis();
   const snapshot = useFinanceStore(s => s.snapshot);
   const confirm = useFinanceStore(s => s.confirmTransaction);
   const recategorize = useFinanceStore(s => s.recategorizeTransaction);
@@ -114,9 +126,9 @@ export function ReviewInboxScreen({
   );
 
   const onConfirm = useCallback(
-    (tx: Transaction, categoryId?: CategoryId) => {
+    (tx: Transaction, categoryId?: CategoryId, remember = true) => {
       hapticSuccess();
-      if (categoryId && categoryId !== tx.categoryId) {
+      if (categoryId && categoryId !== tx.categoryId && remember) {
         // Also teaches a merchant rule, so the next SMS from here is filed automatically.
         const merchant = tx.merchant?.trim();
         const previousRule = merchant
@@ -133,11 +145,14 @@ export function ReviewInboxScreen({
           },
         });
       } else {
+        if (categoryId && categoryId !== tx.categoryId) {
+          update(tx.id, { categoryId });
+        }
         confirm(tx.id);
         offerUndo({ label: dict.sms.confirmedToast, restore: restoreReview([tx]) });
       }
     },
-    [confirm, dict, offerUndo, recategorize, restoreReview, restoreRule, snapshot.rules],
+    [confirm, dict, offerUndo, recategorize, restoreReview, restoreRule, snapshot.rules, update],
   );
 
   const onDelete = useCallback(
@@ -177,383 +192,310 @@ export function ReviewInboxScreen({
     // No fake SMS here: ingesting one clears the guest-preview sample data by design.
   }, [snapshot.transactions, update]);
 
-  const rows = useMemo<Row[]>(() => {
-    const out: Row[] = [];
-    for (const tx of transactions) {
-      out.push({ kind: 'tx', id: tx.id, tx });
-    }
-    if (unknown.length) {
-      out.push({ kind: 'header', id: 'h-unknown', title: dict.sms.unknownTitle });
-      for (const item of unknown) {
-        out.push({ kind: 'unknown', id: item.id, item });
-      }
-    }
-    return out;
-  }, [transactions, unknown, dict.sms.unknownTitle]);
+  const money = useCallback((rial: number) => (hidden ? '••••' : formatTomanFromRial(rial)), [hidden]);
 
-  const money = useCallback(
-    (rial: number) => (hidden ? '••••' : formatTomanFromRial(rial)),
-    [hidden],
+  const current = transactions[0];
+  const [pick, setPick] = useState<{ id: string; cat: CategoryId } | null>(null);
+  const [remember, setRemember] = useState(true);
+  const chosen = current && pick?.id === current.id ? pick.cat : current?.categoryId;
+
+  const todayKey = jalaliDayKey(new Date());
+  const autoToday = useMemo(
+    () =>
+      snapshot.transactions
+        .filter(tx => (tx.source === 'android_sms' || tx.source === 'ios_message_filter') && !tx.needsReview && jalaliDayKey(tx.transactionDate) === todayKey)
+        .sort((x, y) => y.transactionDate.localeCompare(x.transactionDate))
+        .slice(0, 5),
+    [snapshot.transactions, todayKey],
   );
+  const smsStats = useMemo(() => {
+    const sms = snapshot.transactions.filter(tx => (tx.source === 'android_sms' || tx.source === 'ios_message_filter'));
+    const sure = sms.filter(tx => tx.confidence >= 0.8).length;
+    const banks = [...new Set(sms.map(tx => snapshot.accounts.find(a => a.id === tx.accountId)?.name).filter(Boolean) as string[])]
+      .map(shortBank)
+      .slice(0, 3);
+    return { pct: sms.length ? Math.round((sure / sms.length) * 100) : 0, banks, total: sms.length };
+  }, [snapshot.transactions, snapshot.accounts]);
 
-  const renderItem = useCallback(
-    ({ item }: { item: Row }) => {
-      if (item.kind === 'header') {
-        return (
-          <AppText style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-            {item.title}
-          </AppText>
-        );
-      }
-      if (item.kind === 'unknown') {
-        const u = item.item;
-        return (
-          <GlassPanel radius={24} style={styles.card}>
-            <View style={styles.head}>
-              <View style={[styles.tile, { backgroundColor: colors.glassStrong }]}>
-                <MessageSquareWarning color={colors.text} size={20} strokeWidth={1.8} />
-              </View>
-              <View style={styles.headText}>
-                <AppText style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-                  {u.sender}
-                </AppText>
-                <AppText style={[styles.meta, { color: colors.textMuted }]}>
-                  {reasonLabel(u.failureReason, dict)} ·{' '}
-                  {jalaliDayLabel(jalaliDayKey(u.receivedAt))}
-                </AppText>
-              </View>
-            </View>
-            {__DEV__ && u.sanitizedMessage ? (
-              <AppText style={[styles.meta, { color: colors.textMuted }]} numberOfLines={2}>
-                {u.sanitizedMessage}
-              </AppText>
-            ) : null}
-            <View style={styles.actions}>
-              <PressScale accessibilityRole="button" onPress={() =>
-                navigation.navigate('AddTransaction', { mode: 'expense', dayKey: jalaliDayKey(u.receivedAt) })
-              }>
-                <GlassPanel strong radius={14} style={styles.smallBtn}>
-                  <AppText style={[styles.smallBtnText, { color: colors.text }]}>{dict.sms.recordUnknownManually}</AppText>
-                </GlassPanel>
-              </PressScale>
-              <PressScale accessibilityRole="button" onPress={() => {
-                dismiss(u.id);
-                offerUndo({ label: dict.sms.ignoredToast, restore: () => restoreUnknown(u) });
-              }}>
-                <GlassPanel strong radius={14} style={styles.smallBtn}>
-                  <AppText style={[styles.smallBtnText, { color: colors.text }]}>{dict.sms.ignore}</AppText>
-                </GlassPanel>
-              </PressScale>
-            </View>
-          </GlassPanel>
-        );
-      }
-
-      const tx = item.tx;
-      const income = tx.direction === 'in';
-      const Icon = categoryIcons[tx.categoryId];
-      const chips = income
-        ? []
-        : [tx.categoryId, ...QUICK_CATEGORIES.filter(c => c !== tx.categoryId)].slice(0, 3);
-      const needsAccountCheck = reviewNeedsAccountCheck(snapshot.accounts, tx);
-      const reason = needsAccountCheck ? dict.sms.reviewAccount
-        : tx.type === 'unknown' || tx.confidence < 0.6 ? dict.sms.reviewDetails
+  const focusCard = (tx: Transaction) => {
+    const kind = isTransferLike(tx) ? 'transfer' : tx.direction === 'in' ? 'in' : 'out';
+    const account = snapshot.accounts.find(a => a.id === tx.accountId);
+    const bankName = account ? accountName(account.id) : dict.banks.generic;
+    const letter = shortBank(account?.name ?? dict.banks.generic).charAt(0) || '؟';
+    const conf = Math.round(Math.max(0, Math.min(1, tx.confidence)) * 100);
+    const needsAccountCheck = reviewNeedsAccountCheck(snapshot.accounts, tx);
+    const reason = needsAccountCheck
+      ? dict.sms.reviewAccount
+      : tx.type === 'unknown' || tx.confidence < 0.6
+        ? dict.sms.reviewDetails
         : dict.sms.reviewFormat;
-      const similar = findCrossSourceCandidates(manualTransactions, tx)[0];
-      const checked = selectedIds.includes(tx.id);
-      return (
-        <GlassPanel radius={26} style={styles.card}>
-          <View style={styles.head}>
-            <View style={[styles.tile, { backgroundColor: colors.glassStrong }]}>
-              <Icon color={colors.text} size={20} strokeWidth={1.9} />
-            </View>
-            <View style={styles.headText}>
-              <AppText style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-                {tx.merchant ?? dict.categories[tx.categoryId]}
-              </AppText>
-              <AppText style={[styles.meta, { color: colors.textMuted }]} numberOfLines={1}>
-                {accountName(tx.accountId)} · {toTimeLabel(tx.transactionDate)} ·{' '}
-                {jalaliDayLabel(jalaliDayKey(tx.transactionDate))}
-              </AppText>
-            </View>
-            <AppText style={[styles.amount, { color: income ? colors.income : colors.text }]}>
-              {income ? '+' : '−'}
-              {money(tx.amountRial)}
+    const similar = findCrossSourceCandidates(manualTransactions, tx)[0];
+    const chips = kind === 'out' ? [tx.categoryId, ...QUICK_CATEGORIES.filter(c => c !== tx.categoryId)].slice(0, 4) : [];
+    const name = tx.merchant ?? dict.categories[tx.categoryId];
+    const cat = chosen ?? tx.categoryId;
+    const changing = cat !== tx.categoryId;
+    return (
+      <LCard style={{ marginHorizontal: 16, gap: 14 }} testID="review-focus">
+        <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
+          <View style={{ width: 40, height: 40, borderRadius: LAPIS_RADIUS.icon, backgroundColor: p.lapisSoft, alignItems: 'center', justifyContent: 'center' }}>
+            <AppText style={{ fontSize: 17, lineHeight: 26, fontFamily: LAPIS_FONT.bold, color: p.lapis }}>{letter}</AppText>
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <AppText numberOfLines={1} style={[LAPIS_TYPE.label, { alignSelf: 'stretch', textAlign: 'right', color: p.ink, fontFamily: LAPIS_FONT.semibold }]}>{bankName}</AppText>
+            <AppText numberOfLines={1} style={[LAPIS_TYPE.caption, { alignSelf: 'stretch', textAlign: 'right', color: p.muted }]}>
+              {`${jalaliDayLabel(jalaliDayKey(tx.transactionDate))}، ساعت ${toTimeLabel(tx.transactionDate)}`}
             </AppText>
           </View>
-          <AppText style={[styles.meta, { color: colors.textSecondary }]}>{reason}</AppText>
-          {selecting && eligibleIds.has(tx.id) ? (
+          <LPill label={`مطمئن ${toPersianDigits(conf)}٪`} tone={conf >= 80 ? 'positive' : 'warn'} />
+        </View>
+
+        {tx.sourceSmsPreview ? (
+          <View style={{ backgroundColor: p.tile, borderRadius: LAPIS_RADIUS.tile, padding: 12, gap: 8 }}>
+            <AppText style={[LAPIS_TYPE.caption, { color: p.text2, textAlign: 'right', lineHeight: 22 }]}>{tx.sourceSmsPreview}</AppText>
+            <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6 }}>
+              <Lock size={12} color={p.muted} />
+              <AppText style={[LAPIS_TYPE.micro, { color: p.muted }]}>متن پیامک از گوشیت بیرون نمی‌ره</AppText>
+            </View>
+          </View>
+        ) : null}
+
+        <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <AppText numberOfLines={1} style={[LAPIS_TYPE.heading, { alignSelf: 'stretch', textAlign: 'right', color: p.ink }]}>{name}</AppText>
+            <AppText style={[LAPIS_TYPE.caption, { color: needsAccountCheck ? p.warn : p.muted, textAlign: 'right' }]}>{reason}</AppText>
+          </View>
+          <LAmount text={money(tx.amountRial)} flow={kind} size="figure" />
+        </View>
+
+        {chips.length ? (
+          <View style={{ gap: 8 }}>
+            <AppText style={[LAPIS_TYPE.kicker, { color: p.muted, textAlign: 'right' }]}>دسته</AppText>
+            <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 }}>
+              {chips.map((c, i) => (
+                <LChip
+                  key={c}
+                  label={i === 0 ? `${dict.categories[c]} · ${dict.sms.suggested}` : dict.categories[c]}
+                  icon={i === 0 ? Sparkles : undefined}
+                  selected={cat === c}
+                  onPress={() => setPick({ id: tx.id, cat: c })}
+                />
+              ))}
+              <LChip label={dict.sms.moreCategories} onPress={() => navigation.navigate('TransactionDetails', { id: tx.id })} />
+            </View>
+          </View>
+        ) : null}
+
+        {changing && tx.merchant ? (
+          <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
+            <AppText style={[LAPIS_TYPE.caption, { flex: 1, color: p.text2, textAlign: 'right' }]}>
+              {`از این به بعد «${tx.merchant}» رو ${dict.categories[cat]} بدون`}
+            </AppText>
+            <LSwitch value={remember} onChange={setRemember} accessibilityLabel="به خاطر بسپار" />
+          </View>
+        ) : null}
+
+        {similar ? (
+          <PressScale accessibilityRole="button" onPress={() => navigation.navigate('TransactionDetails', { id: similar.id })}>
+            <AppText style={[LAPIS_TYPE.caption, { color: p.warn, textAlign: 'right' }]}>
+              {interpolate(dict.sms.similarEntry, { date: jalaliDayLabel(jalaliDayKey(similar.transactionDate)) })}
+            </AppText>
+          </PressScale>
+        ) : null}
+
+        <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+          <LButton
+            label="تأیید و بعدی"
+            icon={Check}
+            size="md"
+            style={{ flex: 1 }}
+            onPress={() => {
+              onConfirm(tx, changing ? cat : undefined, remember);
+              setPick(null);
+            }}
+            accessibilityLabel={`${dict.sms.confirm}: ${tx.merchant ?? ''} ${dict.categories[cat]}`}
+          />
+          <LButton label="مالی نیست" kind="outline" size="md" onPress={() => onDelete(tx)} accessibilityLabel={dict.transactions.delete} />
+        </View>
+        <View style={{ alignItems: 'center' }}>
+          <LLink label={dict.sms.inspectReview} onPress={() => navigation.navigate('TransactionDetails', { id: tx.id })} />
+        </View>
+      </LCard>
+    );
+  };
+
+  const selectList = (
+    <LCard style={{ marginHorizontal: 16, paddingVertical: 4 }}>
+      {transactions
+        .filter(tx => eligibleIds.has(tx.id))
+        .map((tx, i) => {
+          const checked = selectedIds.includes(tx.id);
+          const name = tx.merchant ?? dict.categories[tx.categoryId];
+          const Box = checked ? SquareCheck : Square;
+          return (
             <PressScale
+              key={tx.id}
               accessibilityRole="checkbox"
               accessibilityState={{ checked }}
-              accessibilityLabel={interpolate(dict.sms.selectItem, { name: tx.merchant ?? dict.categories[tx.categoryId] })}
-              onPress={() => setSelectedIds(previous =>
-                previous.includes(tx.id) ? previous.filter(id => id !== tx.id) : [...previous, tx.id])}>
-              <AppText style={[styles.meta, { color: colors.text }]}>
-                {checked ? dict.sms.itemSelected : dict.sms.selectForBatch}
-              </AppText>
-            </PressScale>
-          ) : null}
-          {similar ? (
-            <PressScale accessibilityRole="button" onPress={() => navigation.navigate('TransactionDetails', { id: similar.id })}>
-              <AppText style={[styles.meta, { color: colors.text }]}>
-                {interpolate(dict.sms.similarEntry, { date: jalaliDayLabel(jalaliDayKey(similar.transactionDate)) })}
-              </AppText>
-            </PressScale>
-          ) : null}
-          <PressScale accessibilityRole="button" onPress={() => navigation.navigate('TransactionDetails', { id: tx.id })}>
-            <AppText style={[styles.meta, { color: colors.text }]}>{dict.sms.inspectReview}</AppText>
-          </PressScale>
-
-          {chips.length ? (
-            <View style={styles.chips}>
-              {chips.map((c, i) => {
-                const suggested = i === 0;
-                return (
-                  <PressScale
-                    key={c}
-                    onPress={() => onConfirm(tx, c)}
-                    accessibilityLabel={`${dict.categories[c]}${
-                      suggested ? `، ${dict.sms.suggested}` : ''
-                    }`}>
-                    <GlassPanel
-                      strong
-                      radius={999}
-                      style={[
-                        styles.chip,
-                        suggested && { borderColor: colors.text, borderWidth: 1.5 },
-                      ]}>
-                      <AppText style={[styles.chipText, { color: colors.text }]} numberOfLines={1}>
-                        {dict.categories[c]}
-                      </AppText>
-                    </GlassPanel>
-                  </PressScale>
-                );
-              })}
-              <PressScale onPress={() => navigation.navigate('TransactionDetails', { id: tx.id })}>
-                <GlassPanel strong radius={999} style={styles.chip}>
-                  <AppText style={[styles.chipText, { color: colors.textSecondary }]}>
-                    {dict.sms.moreCategories}
-                  </AppText>
-                </GlassPanel>
-              </PressScale>
-            </View>
-          ) : null}
-
-          <View style={styles.actions}>
-            <PressScale
-              style={styles.flex}
-              onPress={() => onConfirm(tx)}
-              accessibilityLabel={`${dict.sms.confirm}: ${tx.merchant ?? ''} ${
-                dict.categories[tx.categoryId]
-              }`}>
-              <View style={[styles.confirmBtn, { backgroundColor: colors.primary }]}>
-                <Check color={colors.onPrimary} size={18} strokeWidth={2.6} />
-                <AppText
-                  style={[styles.confirmText, { color: colors.onPrimary }]}
-                  numberOfLines={1}>
-                  {dict.sms.confirm} · {dict.categories[tx.categoryId]}
+              accessibilityLabel={interpolate(dict.sms.selectItem, { name })}
+              onPress={() =>
+                setSelectedIds(previous => (previous.includes(tx.id) ? previous.filter(id => id !== tx.id) : [...previous, tx.id]))
+              }
+              style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 12, minHeight: 56, borderTopWidth: i ? 1 : 0, borderColor: p.line }}>
+              <Box size={22} color={checked ? p.lapis : p.faint} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <AppText numberOfLines={1} style={[LAPIS_TYPE.label, { alignSelf: 'stretch', textAlign: 'right', color: p.ink, fontFamily: LAPIS_FONT.semibold }]}>{name}</AppText>
+                <AppText numberOfLines={1} style={[LAPIS_TYPE.caption, { alignSelf: 'stretch', textAlign: 'right', color: p.muted }]}>
+                  {`${dict.categories[tx.categoryId]} — ${accountName(tx.accountId)}`}
                 </AppText>
               </View>
+              <LAmount text={money(tx.amountRial)} flow={tx.direction === 'in' ? 'in' : 'out'} />
             </PressScale>
-            <PressScale onPress={() => onDelete(tx)} accessibilityLabel={dict.transactions.delete}>
-              <GlassPanel strong radius={16} style={styles.iconBtn}>
-                <Trash2 color={colors.text} size={18} strokeWidth={1.8} />
-              </GlassPanel>
-            </PressScale>
-          </View>
-        </GlassPanel>
-      );
-    },
-    [accountName, colors, dict, dismiss, eligibleIds, manualTransactions, money, navigation,
-      offerUndo, onConfirm, onDelete, restoreUnknown, selectedIds, selecting, snapshot.accounts],
+          );
+        })}
+    </LCard>
+  );
+
+  const queueBar =
+    transactions.length > 0 && (eligibleIds.size > 1 || selecting) ? (
+      <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 16, marginBottom: 10 }}>
+        <AppText style={[LAPIS_TYPE.caption, { color: p.muted }]}>
+          {selecting ? dict.sms.selectForBatch : interpolate(dict.sms.reviewCount, { n: toPersianDigits(transactions.length) })}
+        </AppText>
+        <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+          {selecting ? (
+            <LButton label={dict.common.cancel} kind="ghost" size="sm" onPress={() => { setSelecting(false); setSelectedIds([]); }} />
+          ) : null}
+          <LButton
+            label={selecting ? interpolate(dict.sms.confirmSelected, { n: toPersianDigits(selectedCount) }) : dict.sms.chooseReviewItems}
+            kind={selecting ? 'primary' : 'soft'}
+            size="sm"
+            icon={selecting ? CheckCheck : undefined}
+            disabled={selecting && selectedCount === 0}
+            onPress={selecting ? onConfirmSelected : () => setSelecting(true)}
+          />
+        </View>
+      </View>
+    ) : null;
+
+  const doneCard = (
+    <LCard style={{ marginHorizontal: 16, alignItems: 'center', paddingVertical: 24, gap: 6 }} testID="review-done">
+      <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: p.positiveSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}>
+        <Check size={26} color={p.positive} strokeWidth={2.6} />
+      </View>
+      <AppText style={[LAPIS_TYPE.heading, { color: p.ink }]}>همه رو بررسی کردی</AppText>
+      <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'center', paddingHorizontal: 12 }]}>
+        {autoToday.length
+          ? `امروز ${toPersianDigits(autoToday.length)} تراکنش خودکار از پیامک ثبت شد.`
+          : dict.sms.allDoneBody}
+      </AppText>
+      {__DEV__ ? <LLink label={dict.sms.devSeed} onPress={seedForDev} /> : null}
+    </LCard>
   );
 
   return (
     <NightCanvas>
-      <View style={[styles.flex, { paddingTop: insets.top + 8 }]}>
-        <View style={styles.header}>
-          <PressScale onPress={() => navigation.goBack()} accessibilityLabel={dict.common.back}>
-            <GlassPanel strong radius={16} style={styles.backBtn}>
-              <ChevronRight color={colors.text} size={22} />
-            </GlassPanel>
-          </PressScale>
-          <AppText style={[styles.screenTitle, { color: colors.text }]}>
-            {dict.sms.reviewTitle}
-          </AppText>
-          <View style={[styles.brandTile, { backgroundColor: colors.primary }]}>
-            <AppText style={[styles.brandGlyph, { color: colors.onPrimary }]}>پ</AppText>
-          </View>
-        </View>
+      <View style={{ flex: 1, paddingTop: insets.top }}>
+        <LHeader
+          title="پیامک‌های بانکی"
+          onBack={() => navigation.goBack()}
+          end={transactions.length ? <LPill label={`${toPersianDigits(transactions.length)} مانده`} tone="warn" style={{ alignSelf: 'center' }} /> : null}
+        />
+        <ScrollView contentContainerStyle={{ paddingTop: 8, paddingBottom: insets.bottom + 96 }}>
+          {queueBar}
+          {selecting ? selectList : current ? focusCard(current) : doneCard}
 
-        {transactions.length > 0 ? (
-          <GlassPanel radius={24} style={styles.summary}>
-            <View style={styles.summaryText}>
-              <AppText style={[styles.title, { color: colors.text }]}>
-                {interpolate(dict.sms.reviewCount, { n: toPersianDigits(transactions.length) })}
-              </AppText>
-              <AppText style={[styles.meta, { color: colors.textMuted }]}>
-                {dict.sms.reviewHint}
-              </AppText>
-            </View>
-            {eligibleIds.size > 1 || selecting ? (
-              <PressScale
-                accessibilityRole="button"
-                disabled={selecting && selectedCount === 0}
-                onPress={selecting ? onConfirmSelected : () => setSelecting(true)}>
-                <View style={[styles.allBtn, { backgroundColor: colors.primary }]}>
-                  <AppText style={[styles.confirmText, { color: colors.onPrimary }]}>
-                    {selecting ? interpolate(dict.sms.confirmSelected, { n: toPersianDigits(selectedCount) }) : dict.sms.chooseReviewItems}
-                  </AppText>
+          {unknown.length ? (
+            <LCard style={{ marginHorizontal: 16, marginTop: 12 }}>
+              <LCardHeader title={dict.sms.unknownTitle} />
+              {unknown.map((u, i) => (
+                <View key={u.id} style={{ paddingVertical: 10, gap: 8, borderTopWidth: i ? 1 : 0, borderColor: p.line }}>
+                  <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
+                    <MessageSquareWarning size={18} color={p.warn} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <AppText numberOfLines={1} style={[LAPIS_TYPE.label, { alignSelf: 'stretch', textAlign: 'right', color: p.ink, fontFamily: LAPIS_FONT.semibold }]}>{u.sender}</AppText>
+                      <AppText numberOfLines={1} style={[LAPIS_TYPE.caption, { alignSelf: 'stretch', textAlign: 'right', color: p.muted }]}>
+                        {`${reasonLabel(u.failureReason, dict)} — ${jalaliDayLabel(jalaliDayKey(u.receivedAt))}`}
+                      </AppText>
+                    </View>
+                  </View>
+                  {__DEV__ && u.sanitizedMessage ? (
+                    <AppText numberOfLines={2} style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'right' }]}>{u.sanitizedMessage}</AppText>
+                  ) : null}
+                  <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+                    <LButton
+                      label={dict.sms.recordUnknownManually}
+                      kind="soft"
+                      size="sm"
+                      onPress={() => navigation.navigate('AddTransaction', { mode: 'expense', dayKey: jalaliDayKey(u.receivedAt) })}
+                    />
+                    <LButton
+                      label={dict.sms.ignore}
+                      kind="ghost"
+                      size="sm"
+                      onPress={() => {
+                        hapticTap();
+                        dismiss(u.id);
+                        offerUndo({ label: dict.sms.ignoredToast, restore: () => restoreUnknown(u) });
+                      }}
+                    />
+                  </View>
                 </View>
-              </PressScale>
-            ) : null}
-            {selecting ? (
-              <PressScale accessibilityRole="button" onPress={() => {
-                setSelecting(false);
-                setSelectedIds([]);
-              }}>
-                <AppText style={[styles.meta, { color: colors.text }]}>{dict.common.cancel}</AppText>
-              </PressScale>
-            ) : null}
-          </GlassPanel>
-        ) : null}
+              ))}
+            </LCard>
+          ) : null}
 
-        {rows.length === 0 ? (
-          <View style={styles.emptyWrap}>
-            <EmptyState title={dict.sms.allDoneTitle} subtitle={dict.sms.allDoneBody} />
-            {__DEV__ ? (
-              <PressScale onPress={seedForDev} style={styles.alignCenter}>
-                <GlassPanel strong radius={14} style={styles.smallBtn}>
-                  <AppText style={[styles.smallBtnText, { color: colors.textSecondary }]}>
-                    {dict.sms.devSeed}
-                  </AppText>
-                </GlassPanel>
-              </PressScale>
-            ) : null}
-          </View>
-        ) : (
-          <View style={styles.flex}>
-            <FlashList
-              data={rows}
-              keyExtractor={row => row.id}
-              renderItem={renderItem}
-              drawDistance={300}
-              contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 96 }}
-              ItemSeparatorComponent={Gap}
+          {autoToday.length ? (
+            <LCard style={{ marginHorizontal: 16, marginTop: 12, paddingBottom: 4 }}>
+              <LCardHeader title="خودکار ثبت شد" end={<AppText style={[LAPIS_TYPE.caption, { color: p.muted }]}>امروز</AppText>} />
+              {autoToday.map((tx, i) => (
+                <TransactionRow
+                  key={tx.id}
+                  tx={tx}
+                  compact
+                  grouped
+                  showDate={false}
+                  isLast={i === autoToday.length - 1}
+                  onPress={() => navigation.navigate('TransactionDetails', { id: tx.id })}
+                />
+              ))}
+            </LCard>
+          ) : null}
+
+          <LCard style={{ marginHorizontal: 16, marginTop: 12, paddingVertical: 4 }}>
+            <LRow
+              icon={Landmark}
+              tone="brand"
+              title="بانک‌ها و فرستنده‌ها"
+              subtitle={
+                smsStats.total
+                  ? `${smsStats.banks.join('، ')} — ${toPersianDigits(smsStats.pct)}٪ خودکار تشخیص`
+                  : 'سرشماره‌های بانکی که پیامک‌هاشون خونده می‌شه'
+              }
+              chevron
+              onPress={() => navigation.navigate('SmsSetup')}
             />
-          </View>
-        )}
+          </LCard>
+        </ScrollView>
 
         {undo ? (
-          <View style={[styles.toastWrap, { bottom: insets.bottom + 16 }]} pointerEvents="box-none">
+          <View style={{ position: 'absolute', left: 16, right: 16, bottom: insets.bottom + 16 }} pointerEvents="box-none">
             <View
-              style={[styles.toast, { backgroundColor: colors.primary }]}
-              accessibilityLiveRegion="polite">
-              <AppText style={[styles.toastText, { color: colors.onPrimary }]} numberOfLines={1}>
-                {undo.label}
-              </AppText>
+              accessibilityLiveRegion="polite"
+              style={{ minHeight: 52, borderRadius: LAPIS_RADIUS.control, paddingHorizontal: 16, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 12, backgroundColor: p.ink }}>
+              <AppText numberOfLines={1} style={[LAPIS_TYPE.label, { flex: 1, textAlign: 'right', color: p.onInk, fontFamily: LAPIS_FONT.semibold }]}>{undo.label}</AppText>
               <PressScale
                 onPress={() => {
                   undo.restore();
                   setUndo(null);
                 }}
                 hitSlop={10}>
-                <AppText style={[styles.toastAction, { color: colors.highlight }]}>
-                  {dict.sms.undo}
-                </AppText>
+                <AppText style={[LAPIS_TYPE.label, { color: LAPIS_ON_HERO.periwinkle, fontFamily: LAPIS_FONT.bold }]}>{dict.sms.undo}</AppText>
               </PressScale>
             </View>
           </View>
         ) : null}
       </View>
+      <LStatusScrim />
     </NightCanvas>
   );
 }
-
-function Gap() {
-  return <View style={styles.gap} />;
-}
-
-const rtl = { textAlign: 'right' as const, writingDirection: 'rtl' as const };
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  gap: { height: 10 },
-  header: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    marginBottom: 12,
-  },
-  backBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  screenTitle: { fontSize: 17, fontFamily: theme.typography.fontFamily.semibold },
-  brandTile: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  brandGlyph: { fontSize: 28, lineHeight: 40, fontFamily: theme.typography.fontFamily.bold },
-  summary: {
-    marginHorizontal: 16,
-    marginBottom: 12,
-    padding: 14,
-    alignItems: 'stretch',
-    gap: 12,
-  },
-  summaryText: { alignItems: 'flex-end', gap: 2 },
-  allBtn: {
-    height: 44,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sectionTitle: {
-    ...rtl,
-    fontSize: 13,
-    fontFamily: theme.typography.fontFamily.semibold,
-    marginTop: 6,
-  },
-  card: { padding: 12, gap: 12 },
-  head: { flexDirection: 'row-reverse', alignItems: 'center', gap: 12 },
-  tile: { width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  headText: { flex: 1, alignItems: 'flex-end', gap: 2, minWidth: 0 },
-  title: { ...rtl, fontSize: 15, fontFamily: theme.typography.fontFamily.semibold },
-  meta: { ...rtl, fontSize: 12, lineHeight: 18 },
-  amount: { fontSize: 16, fontFamily: theme.typography.fontFamily.semibold },
-  chips: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6 },
-  chip: { height: 40, paddingHorizontal: 14, justifyContent: 'center' },
-  chipText: { fontSize: 13, fontFamily: theme.typography.fontFamily.semibold },
-  actions: { flexDirection: 'row-reverse', gap: 8 },
-  confirmBtn: {
-    height: 48,
-    borderRadius: 16,
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-  },
-  confirmText: { fontSize: 14, fontFamily: theme.typography.fontFamily.bold },
-  iconBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  smallBtn: { height: 44, paddingHorizontal: 16, justifyContent: 'center' },
-  smallBtnText: { fontSize: 13, fontFamily: theme.typography.fontFamily.semibold },
-  alignCenter: { alignSelf: 'center', marginTop: 12 },
-  emptyWrap: { flex: 1, paddingHorizontal: 16, paddingTop: 40 },
-  toastWrap: { position: 'absolute', left: 16, right: 16 },
-  toast: {
-    minHeight: 52,
-    borderRadius: 18,
-    paddingHorizontal: 16,
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  toastText: { ...rtl, flex: 1, fontSize: 14, fontFamily: theme.typography.fontFamily.semibold },
-  toastAction: { fontSize: 14, fontFamily: theme.typography.fontFamily.bold },
-});

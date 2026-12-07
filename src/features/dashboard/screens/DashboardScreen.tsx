@@ -14,12 +14,15 @@ import {
   Inbox,
   Landmark,
   Search,
+  Bell,
   Sparkles,
   Target,
   Wallet,
   X,
 } from 'lucide-react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import { LCardHeader, LStatusScrim } from '../../../components/lapis/Lapis';
+import { QuickActions } from '../components/QuickActions';
 import { AppText } from '../../../components/ui/AppText';
 import { MoneyText } from '../../../components/ui/MoneyText';
 import { PressScale } from '../../../components/ui/PressScale';
@@ -29,11 +32,11 @@ import { SwipeTxRow } from '../../../components/lists/SwipeTxRow';
 import { categoryIcons } from '../../../components/lists/TransactionRow';
 import { useAppTheme } from '../../../theme/ThemeBridge';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
-import { lapisPalette } from '../../../theme/lapis';
+import { LAPIS_RADIUS, lapisPalette, lapisShadow } from '../../../theme/lapis';
 import { useFinanceStore, selectReviewItems } from '../../../store/finance/store';
 import { navigateSmsHub } from '../../../app/navigation/smsNavigation';
 import type { MainTabParamList, RootStackParamList } from '../../../app/navigation/types';
-import { toJalaliWeekdayDate, toTimeLabel } from '../../../utils/dates/jalali';
+import { toJalaliMonthYear, toJalaliWeekdayDate, toTimeLabel } from '../../../utils/dates/jalali';
 import {
   formatCompactToman,
   formatTomanFromRial,
@@ -82,6 +85,13 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
   const p = lapisPalette(mode);
   const snapshot = useFinanceStore(s => s.snapshot);
   const hydrated = useFinanceStore(s => s.hydrated);
+  const applyGoalAutoDeposits = useFinanceStore(s => s.applyGoalAutoDeposits);
+  // A new month adds the goals' automatic deposits once the data is loaded.
+  useEffect(() => {
+    if (hydrated) {
+      applyGoalAutoDeposits();
+    }
+  }, [hydrated, applyGoalAutoDeposits]);
   const toggle = useFinanceStore(s => s.toggleHideBalances);
   const runSmsSync = useFinanceStore(s => s.runIncrementalSmsSync);
   const syncStatus = useFinanceStore(s => s.smsSync.status);
@@ -145,12 +155,8 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
 
   const card = {
     backgroundColor: p.surface,
-    borderRadius: 20,
-    shadowColor: '#101840',
-    shadowOpacity: mode === 'light' ? 0.06 : 0,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: mode === 'light' ? 2 : 0,
+    borderRadius: LAPIS_RADIUS.card,
+    ...lapisShadow(mode),
   } as const;
   const styles = useThemedStyles((_c, th) => {
     const bold = th.typography.fontFamily.bold;
@@ -158,28 +164,81 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
     return {
       root: { flex: 1, backgroundColor: p.bg },
       header: { ...row, gap: 12, paddingHorizontal: 20, marginBottom: 18 },
-      avatar: { width: 40, height: 40, borderRadius: 14, backgroundColor: p.lapisSoft, alignItems: 'center', justifyContent: 'center' },
+      avatar: {
+        width: 44,
+        height: 44,
+        borderRadius: LAPIS_RADIUS.tile,
+        backgroundColor: p.lapisSoft,
+        alignItems: 'center',
+        justifyContent: 'center',
+      },
       avatarText: { color: p.lapis, fontSize: 18, fontFamily: bold },
       headText: { flex: 1, alignItems: 'flex-end' },
       hello: { color: p.ink, fontSize: 16, fontFamily: bold },
       date: { color: p.muted, fontSize: 12 },
-      iconBtn: { ...card, width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
-      kicker: { color: p.muted, fontSize: 12, fontFamily: th.typography.fontFamily.semibold, textAlign: 'right', marginHorizontal: 22, marginBottom: 6 },
-      kickerRow: { ...row, justifyContent: 'space-between', marginHorizontal: 22, marginBottom: 6 },
-      hero: { marginHorizontal: 16, marginBottom: 12, borderRadius: 24, padding: 16, paddingBottom: 12, backgroundColor: p.lapis, overflow: 'hidden' },
+      iconBtn: {
+        ...card,
+        width: 44,
+        height: 44,
+        borderRadius: LAPIS_RADIUS.tile,
+        alignItems: 'center',
+        justifyContent: 'center',
+      },
+      hero: {
+        marginHorizontal: 16,
+        marginBottom: 12,
+        borderRadius: LAPIS_RADIUS.card,
+        padding: 16,
+        paddingBottom: 12,
+        backgroundColor: p.lapis,
+        overflow: 'hidden',
+      },
       heroLabel: { color: '#FFFFFFCC', fontSize: 12.5, textAlign: 'right' },
       heroRow: { ...row, alignItems: 'flex-end', gap: 6 },
-      heroAmount: { color: '#FFFFFF', fontSize: 34, lineHeight: 48, fontFamily: bold, letterSpacing: -0.5 },
+      heroAmount: {
+        color: '#FFFFFF',
+        fontSize: 34,
+        lineHeight: 48,
+        fontFamily: bold,
+        letterSpacing: -0.5,
+      },
       heroUnit: { color: '#FFFFFFCC', fontSize: 13 },
-      pill: { alignSelf: 'flex-end', backgroundColor: '#FFFFFF2E', borderRadius: 99, paddingHorizontal: 9, paddingVertical: 2, marginBottom: 12 },
+      pill: {
+        alignSelf: 'flex-end',
+        backgroundColor: '#FFFFFF2E',
+        borderRadius: 99,
+        paddingHorizontal: 9,
+        paddingVertical: 2,
+        marginBottom: 12,
+      },
       pillText: { color: '#FFFFFF', fontSize: 11.5, fontFamily: th.typography.fontFamily.semibold },
       chips: { flexDirection: 'row-reverse', gap: 6 },
-      chip: { backgroundColor: '#FFFFFF24', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 7 },
+      chip: {
+        backgroundColor: '#FFFFFF24',
+        borderRadius: LAPIS_RADIUS.pill,
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+      },
       chipText: { color: '#FFFFFF', fontSize: 11.5 },
-      insight: { ...row, gap: 10, marginHorizontal: 16, marginBottom: 18, borderRadius: 18, padding: 12, backgroundColor: p.lapisSoft },
-      insightIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' },
+      insight: {
+        ...row,
+        gap: 12,
+        marginHorizontal: 16,
+        marginBottom: 12,
+        borderRadius: LAPIS_RADIUS.card,
+        padding: 12,
+        backgroundColor: p.lapisSoft,
+      },
+      insightIcon: {
+        width: 36,
+        height: 36,
+        borderRadius: LAPIS_RADIUS.icon,
+        backgroundColor: p.surface,
+        alignItems: 'center',
+        justifyContent: 'center',
+      },
       insightText: { flex: 1, color: p.lapis, fontSize: 12.5, lineHeight: 21, textAlign: 'right' },
-      card: { ...card, marginHorizontal: 16, marginBottom: 18, padding: 14 },
+      card: { ...card, marginHorizontal: 16, marginBottom: 12, padding: 16 },
       between: { ...row, justifyContent: 'space-between' },
       muted: { color: p.muted, fontSize: 12, textAlign: 'right' },
       big: { color: p.ink, fontSize: 26, lineHeight: 38, fontFamily: bold },
@@ -189,31 +248,66 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
       streak: { color: p.ink, fontSize: 12.5, fontFamily: th.typography.fontFamily.semibold },
       week: { flexDirection: 'row-reverse', justifyContent: 'space-between', marginTop: 8 },
       day: { alignItems: 'center', gap: 3 },
-      dot: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+      dot: {
+        width: 28,
+        height: 28,
+        borderRadius: 14,
+        alignItems: 'center',
+        justifyContent: 'center',
+      },
       dayText: { color: p.muted, fontSize: 10.5 },
       flowLabel: { color: p.ink, fontSize: 13 },
       flowValue: { color: p.ink, fontSize: 13.5, fontFamily: bold },
       delta: { fontSize: 11, fontFamily: th.typography.fontFamily.semibold },
       task: { ...row, gap: 10, paddingVertical: 10 },
       line: { borderBottomWidth: 1, borderBottomColor: p.line },
-      taskIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+      taskIcon: {
+        width: 36,
+        height: 36,
+        borderRadius: LAPIS_RADIUS.icon,
+        alignItems: 'center',
+        justifyContent: 'center',
+      },
       taskText: { flex: 1, alignItems: 'flex-end' },
-      taskTitle: { color: p.ink, fontSize: 13.5, fontFamily: th.typography.fontFamily.semibold, textAlign: 'right' },
-      action: { borderRadius: 10, paddingHorizontal: 11, paddingVertical: 6 },
+      taskTitle: {
+        color: p.ink,
+        fontSize: 13.5,
+        fontFamily: th.typography.fontFamily.semibold,
+        textAlign: 'right',
+      },
+      action: { borderRadius: LAPIS_RADIUS.pill, paddingHorizontal: 11, paddingVertical: 6 },
       actionText: { fontSize: 11.5, fontFamily: th.typography.fontFamily.semibold },
-      badge: { backgroundColor: p.warn, borderRadius: 99, minWidth: 20, paddingHorizontal: 6, alignItems: 'center' },
+      badge: {
+        backgroundColor: p.warn,
+        borderRadius: 99,
+        minWidth: 20,
+        paddingHorizontal: 6,
+        alignItems: 'center',
+      },
       badgeText: { color: '#FFFFFF', fontSize: 11, fontFamily: bold },
       clear: { ...row, gap: 8, justifyContent: 'center', paddingVertical: 4 },
       clearText: { color: p.positive, fontSize: 13, fontFamily: th.typography.fontFamily.semibold },
       link: { color: p.lapis, fontSize: 13, fontFamily: th.typography.fontFamily.semibold },
-      list: { ...card, marginHorizontal: 16, paddingHorizontal: 14 },
-      txRow: { ...row, gap: 12, paddingVertical: 11 },
-      rowIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+      list: {
+        ...card,
+        marginHorizontal: 16,
+        paddingHorizontal: 16,
+        paddingTop: 16,
+        paddingBottom: 4,
+      },
+      txRow: { ...row, gap: 12, minHeight: 56, paddingVertical: 10 },
+      rowIcon: {
+        width: 36,
+        height: 36,
+        borderRadius: LAPIS_RADIUS.icon,
+        alignItems: 'center',
+        justifyContent: 'center',
+      },
       rowText: { flex: 1, alignItems: 'flex-end' },
       rowTitle: { color: p.ink, fontSize: 14, fontFamily: bold, textAlign: 'right' },
       rowSub: { color: p.muted, fontSize: 12, textAlign: 'right' },
       rowAmount: { fontSize: 14.5, fontFamily: bold },
-      empty: { ...card, marginHorizontal: 16, padding: 20, gap: 10, alignItems: 'center' },
+      empty: { ...card, marginHorizontal: 16, padding: 16, gap: 10, alignItems: 'center' },
       emptyTitle: { color: p.ink, fontSize: 15, fontFamily: bold },
       emptyBody: { color: p.text2, fontSize: 13, textAlign: 'center', lineHeight: 22 },
       skeleton: { padding: 20, gap: 12 },
@@ -255,38 +349,52 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
   const savedRial = model.month.incomeRial - model.month.expenseRial;
   const flowMax = Math.max(1, model.month.incomeRial, model.month.expenseRial);
   const weekdays = v.weekdays.split('،');
-  const debtRial = Math.max(0, model.totalAssetsRial - model.netWorthRial);
+  const shortName = (name: string) =>
+    name
+      .replace(/^\s*(بانک|بانك|موسسه|مؤسسه)\s+/, '')
+      .trim()
+      .split(/\s+/)[0] || name;
   const balanceViews: BalanceView[] = [
     {
       key: 'total',
+      chip: 'همه',
       label: v.total,
       rial: model.accountsTotalRial,
       sub:
         model.changeRial != null && model.changeRial !== 0
-          ? `${model.changeRial > 0 ? '▲' : '▼'} ${interpolate(model.changeRial > 0 ? v.up : v.down, {
-              amount: formatCompactToman(Math.abs(model.changeRial)),
-            })}`
+          ? `${model.changeRial > 0 ? '▲' : '▼'} ${interpolate(
+              model.changeRial > 0 ? v.up : v.down,
+              {
+                amount: formatCompactToman(Math.abs(model.changeRial)),
+              },
+            )}`
           : interpolate(dict.home.accountsCount, { n: toPersianDigits(accounts.length) }),
       subHidden: interpolate(dict.home.accountsCount, { n: toPersianDigits(accounts.length) }),
     },
-    {
-      key: 'cash',
-      label: v.spendable,
-      rial: model.cashRial,
-      sub: model.topAccounts
-        .slice(0, 3)
-        .map(acc => `${acc.name} ${formatCompactToman(acc.rial)}`)
-        .join(' · '),
-      subHidden: v.spendableHidden,
-    },
-    {
-      key: 'net',
-      label: v.net,
-      rial: model.netWorthRial,
-      sub: debtRial ? interpolate(v.netSub, { amount: formatCompactToman(debtRial) }) : v.netHidden,
-      subHidden: v.netHidden,
-    },
+    // One chip per account (largest three), each with its own 31-day wave.
+    ...model.topAccounts
+      .filter(acc => accounts.find(a => a.id === acc.id)?.kind !== 'asset')
+      .slice(0, 3)
+      .map(acc => {
+        const offsets = model.accountOffsets[acc.id];
+        const change = offsets ? -offsets[0] : 0;
+        const kind = accounts.find(a => a.id === acc.id)?.kind;
+        return {
+          key: acc.id,
+          chip: kind === 'cash' ? 'نقد' : shortName(acc.name),
+          label: acc.name,
+          rial: acc.rial,
+          offsets: offsets ?? new Array<number>(31).fill(0),
+          sub: change
+            ? `${change > 0 ? '▲' : '▼'} ${formatCompactToman(Math.abs(change))} ${
+                change > 0 ? 'بیشتر' : 'کمتر'
+              } از ۳۰ روز پیش`
+            : 'بدون تغییر در ۳۰ روز اخیر',
+          subHidden: acc.name,
+        };
+      }),
   ];
+  const monthName = toJalaliMonthYear(new Date().toISOString()).split(' ')[0];
   // A new bank SMS while Home is open: the figure rolls and a short chip names the cause.
   const [live, setLive] = useState<{ key: string; text: string } | null>(null);
   const lastTotal = useRef<number | null>(null);
@@ -376,9 +484,24 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
     });
   }
   const steps = [
-    { key: 'sms', label: dict.home.setup.sms, done: Boolean(settings.smsProcessingEnabled), go: () => navigateSmsHub(navigation, false) },
-    { key: 'budget', label: dict.home.setup.budget, done: hasBudget, go: () => navigation.navigate('Budgets') },
-    { key: 'dues', label: dict.home.setup.dues, done: installmentPlans.length + cheques.length + debts.length > 0, go: () => navigation.navigate('AddObligation') },
+    {
+      key: 'sms',
+      label: dict.home.setup.sms,
+      done: Boolean(settings.smsProcessingEnabled),
+      go: () => navigateSmsHub(navigation, false),
+    },
+    {
+      key: 'budget',
+      label: dict.home.setup.budget,
+      done: hasBudget,
+      go: () => navigation.navigate('Plan', { section: 'budgets' }),
+    },
+    {
+      key: 'dues',
+      label: dict.home.setup.dues,
+      done: installmentPlans.length + cheques.length + debts.length > 0,
+      go: () => navigation.navigate('AddObligation'),
+    },
   ];
   steps
     .filter(step => !step.done)
@@ -452,6 +575,16 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
             {hidden ? <EyeOff size={19} color={p.ink} /> : <Eye size={19} color={p.ink} />}
           </PressScale>
           <PressScale
+            onPress={() => navigation.navigate('Notifications')}
+            accessibilityRole="button"
+            accessibilityLabel={reviewCount ? `اعلان‌ها، ${toPersianDigits(reviewCount)} مورد تازه` : 'اعلان‌ها'}
+            style={styles.iconBtn}>
+            <Bell size={19} color={p.ink} />
+            {reviewCount ? (
+              <View style={{ position: 'absolute', top: 10, right: 11, width: 8, height: 8, borderRadius: 4, backgroundColor: p.expense, borderWidth: 1.5, borderColor: p.surface }} />
+            ) : null}
+          </PressScale>
+          <PressScale
             onPress={() => navigation.navigate('Search')}
             accessibilityRole="button"
             accessibilityLabel={dict.search.a11y}
@@ -460,7 +593,6 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
           </PressScale>
         </View>
 
-        <AppText style={styles.kicker}>{v.have}</AppText>
         <BalanceCard
           views={balanceViews}
           offsets={model.balanceOffsets}
@@ -473,13 +605,30 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
           todayLabel={v.today}
           daysAgo={n => interpolate(v.daysAgo, { n: toPersianDigits(n) })}
           sinceThen={d =>
-            interpolate(d >= 0 ? v.sinceUp : v.sinceDown, { amount: formatCompactToman(Math.abs(d)) })
+            interpolate(d >= 0 ? v.sinceUp : v.sinceDown, {
+              amount: formatCompactToman(Math.abs(d)),
+            })
           }
           formatFull={formatTomanFromRial}
           dateLabel={ms => toJalaliWeekdayDate(new Date(ms).toISOString())}
           live={live}
           onOpen={() => navigation.navigate('Vault')}
           openLabel={dict.home.openWealth}
+          split={{
+            incomeLabel: `${dict.dashboard.income} ${monthName}`,
+            income: `+${formatCompactToman(model.month.incomeRial)}`,
+            expenseLabel: `خرج ${monthName}`,
+            expense: `−${formatCompactToman(model.month.expenseRial)}`,
+            onPress: () => navigation.navigate('Analytics', { section: 'recap' }),
+          }}
+        />
+
+        <QuickActions
+          onAdd={() => navigation.navigate('AddTransaction', { mode: 'expense' })}
+          onSms={() => navigation.navigate('ReviewInbox')}
+          onBudget={() => navigation.navigate('Plan', { section: 'budgets' })}
+          onReport={() => navigation.navigate('Analytics', { section: 'recap' })}
+          smsCount={reviewCount}
         />
 
         {insight && !hidden ? (
@@ -494,13 +643,13 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
           </PressScale>
         ) : null}
 
-        <AppText style={styles.kicker}>{v.today}</AppText>
         {hasBudget ? (
           <PressScale
-            onPress={() => navigation.navigate('Budgets')}
+            onPress={() => navigation.navigate('Plan', { section: 'budgets' })}
             accessibilityRole="button"
             accessibilityLabel={v.canSpend}
             style={styles.card}>
+            <LCardHeader title={v.today} />
             <View style={styles.between}>
               <View style={{ flex: 1, alignItems: 'flex-end' }}>
                 <AppText style={styles.muted}>{v.canSpend}</AppText>
@@ -519,7 +668,11 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
                 </AppText>
               </View>
               <ProgressRing
-                value={model.todayShareRial > 0 ? Math.max(0, model.todayLeftRial) / model.todayShareRial : 0}
+                value={
+                  model.todayShareRial > 0
+                    ? Math.max(0, model.todayLeftRial) / model.todayShareRial
+                    : 0
+                }
                 color={model.todayLeftRial < 0 ? p.warn : p.lapis}
                 track={p.tile}>
                 <AppText style={styles.ringText}>
@@ -583,10 +736,11 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
           </PressScale>
         ) : (
           <PressScale
-            onPress={() => navigation.navigate('Budgets')}
+            onPress={() => navigation.navigate('Plan', { section: 'budgets' })}
             accessibilityRole="button"
             accessibilityLabel={dict.home.setBudget}
             style={styles.card}>
+            <LCardHeader title={v.today} />
             <AppText style={styles.muted}>{dict.home.spentToday}</AppText>
             {model.todayRial === 0 && !hidden ? (
               <AppText style={[styles.big, { fontSize: 20, textAlign: 'right' }]}>
@@ -604,19 +758,21 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
           </PressScale>
         )}
 
-        <View style={styles.kickerRow}>
-          <AppText style={[styles.kicker, { marginHorizontal: 0, marginBottom: 0 }]}>
-            {`${v.month} · ${v.vsLast}`}
-          </AppText>
-        </View>
         <PressScale
           onPress={() => navigation.navigate('Analytics', { section: 'recap' })}
           accessibilityRole="button"
           style={styles.card}>
+          <LCardHeader title={v.month} end={<AppText style={styles.muted}>{v.vsLast}</AppText>} />
           {(
             [
               [dict.dashboard.income, model.month.incomeRial, model.incomePct, true, p.positive],
-              [dict.dashboard.expense, model.month.expenseRial, model.expensePct, false, p.expenseLine],
+              [
+                dict.dashboard.expense,
+                model.month.expenseRial,
+                model.expensePct,
+                false,
+                p.expenseLine,
+              ],
             ] as const
           ).map(([label, rial, pct, goodUp, color], i) => (
             <View key={label} style={{ marginTop: i ? 12 : 0, gap: 6 }}>
@@ -631,19 +787,22 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
                   ) : null}
                 </View>
               </View>
-              <GrowBar value={rial > 0 ? Math.max(0.03, rial / flowMax) : 0} color={color} track={p.tile} />
+              <GrowBar
+                value={rial > 0 ? Math.max(0.03, rial / flowMax) : 0}
+                color={color}
+                track={p.tile}
+              />
             </View>
           ))}
           <View style={[styles.divider, styles.between]}>
             <AppText style={styles.muted}>{v.saved}</AppText>
-            <MoneyText
-              style={[styles.flowValue, { color: savedRial >= 0 ? p.positive : p.warn }]}>
+            <MoneyText style={[styles.flowValue, { color: savedRial >= 0 ? p.positive : p.warn }]}>
               {compact(savedRial)}
             </MoneyText>
           </View>
           {goal ? (
             <PressScale
-              onPress={() => navigation.navigate('Goals')}
+              onPress={() => navigation.navigate('Plan', { section: 'goals' })}
               accessibilityRole="button"
               style={[styles.task, { paddingBottom: 0 }]}>
               <View style={[styles.taskIcon, { backgroundColor: p.positiveSoft }]}>
@@ -668,19 +827,18 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
           ) : null}
         </PressScale>
 
-        <View style={styles.kickerRow}>
-          <View style={[styles.heroRow, { alignItems: 'center' }]}>
-            <AppText style={[styles.kicker, { marginHorizontal: 0, marginBottom: 0 }]}>
-              {v.todo}
-            </AppText>
-            {tasks.length ? (
-              <View style={styles.badge}>
-                <AppText style={styles.badgeText}>{toPersianDigits(tasks.length)}</AppText>
-              </View>
-            ) : null}
-          </View>
-        </View>
-        <View style={[styles.card, { paddingVertical: tasks.length ? 4 : 14 }]}>
+        <View style={[styles.card, tasks.length ? { paddingBottom: 4 } : null]}>
+          <LCardHeader
+            title={v.todo}
+            style={tasks.length ? { marginBottom: 4 } : undefined}
+            end={
+              tasks.length ? (
+                <View style={styles.badge}>
+                  <AppText style={styles.badgeText}>{toPersianDigits(tasks.length)}</AppText>
+                </View>
+              ) : undefined
+            }
+          />
           {tasks.length ? (
             tasks.slice(0, 5).map((task, i, list) => (
               <Animated.View
@@ -704,8 +862,7 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
                   accessibilityRole="button"
                   hitSlop={6}
                   style={[styles.action, { backgroundColor: task.primary ? p.lapis : p.tile }]}>
-                  <AppText
-                    style={[styles.actionText, { color: task.primary ? '#FFFFFF' : p.ink }]}>
+                  <AppText style={[styles.actionText, { color: task.primary ? '#FFFFFF' : p.ink }]}>
                     {task.action}
                   </AppText>
                 </PressScale>
@@ -719,19 +876,20 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
           )}
         </View>
 
-        <View style={styles.kickerRow}>
-          <AppText style={[styles.kicker, { marginHorizontal: 0, marginBottom: 0 }]}>
-            {v.recent}
-          </AppText>
-          <PressScale
-            onPress={() => navigation.navigate('Transactions')}
-            accessibilityRole="button"
-            hitSlop={8}>
-            <AppText style={styles.link}>{dict.dashboard.seeAll}</AppText>
-          </PressScale>
-        </View>
         {recent.length ? (
           <View style={styles.list}>
+            <LCardHeader
+              title={v.recent}
+              style={{ marginBottom: 4 }}
+              end={
+                <PressScale
+                  onPress={() => navigation.navigate('Transactions')}
+                  accessibilityRole="button"
+                  hitSlop={12}>
+                  <AppText style={styles.link}>{dict.dashboard.seeAll}</AppText>
+                </PressScale>
+              }
+            />
             {recent.map((tx, i) => {
               const Icon = categoryIcons[tx.categoryId as CategoryId] ?? Wallet;
               const flow = flowKindForTransaction(tx);
@@ -746,7 +904,13 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
                     <View
                       style={[
                         styles.rowIcon,
-                        { backgroundColor: incoming ? p.positiveSoft : flow === 'expense' ? p.expenseSoft : p.tile },
+                        {
+                          backgroundColor: incoming
+                            ? p.positiveSoft
+                            : flow === 'expense'
+                            ? p.expenseSoft
+                            : p.tile,
+                        },
                       ]}>
                       <Icon size={19} color={tone} strokeWidth={1.8} />
                     </View>
@@ -763,7 +927,9 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
                     <MoneyText style={[styles.rowAmount, { color: tone }]}>
                       {hidden
                         ? mask
-                        : `${incoming ? '+' : flow === 'expense' ? '−' : ''}${formatTomanFromRial(tx.amountRial)}`}
+                        : `${incoming ? '+' : flow === 'expense' ? '−' : ''}${formatTomanFromRial(
+                            tx.amountRial,
+                          )}`}
                     </MoneyText>
                   </PressScale>
                 </SwipeTxRow>
@@ -787,6 +953,7 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
           </View>
         )}
       </ScrollView>
+      <LStatusScrim />
     </View>
   );
 }

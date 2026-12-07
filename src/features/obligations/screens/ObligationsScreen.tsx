@@ -2,7 +2,7 @@ import { appAlert } from '../../../components/ui/AppAlert';
 import React, { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { ArrowDownLeft, ArrowUpRight, Check, Plus } from 'lucide-react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppText } from '../../../components/ui/AppText';
@@ -53,7 +53,8 @@ export function ObligationsScreen() {
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const dict = t().obligations;
   const { colors } = useAppTheme();
-  const [tab, setTab] = useState<Tab>('dues');
+  const route = useRoute<RouteProp<RootStackParamList, 'Obligations'>>();
+  const [tab, setTab] = useState<Tab>(route.params?.tab ?? 'dues');
 
   const plans = useFinanceStore(s => s.snapshot.installmentPlans);
   const cheques = useFinanceStore(s => s.snapshot.cheques);

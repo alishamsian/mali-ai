@@ -137,20 +137,35 @@ export function buildDashboardModel(snapshot: DashboardInput, now = new Date()) 
   // so the balance wave exists from day one (market moves of gold/currency are not included).
   const seriesStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
   const flows = new Array<number>(31).fill(0);
+  const accountFlows = new Map<string, number[]>();
   for (const tx of actualTransactions) {
     const index = localDaysBetween(seriesStart, new Date(tx.transactionDate));
     if (index >= 0 && index <= 30) {
-      flows[index] += tx.direction === 'in' ? tx.amountRial : -tx.amountRial;
+      const delta = tx.direction === 'in' ? tx.amountRial : -tx.amountRial;
+      flows[index] += delta;
+      const own = accountFlows.get(tx.accountId) ?? new Array<number>(31).fill(0);
+      own[index] += delta;
+      accountFlows.set(tx.accountId, own);
     }
   }
-  const balanceOffsets = new Array<number>(31).fill(0);
-  for (let i = 29; i >= 0; i--) {
-    balanceOffsets[i] = balanceOffsets[i + 1] - flows[i + 1];
+  const offsetsOf = (dayFlows: number[]) => {
+    const out = new Array<number>(31).fill(0);
+    for (let i = 29; i >= 0; i--) {
+      out[i] = out[i + 1] - dayFlows[i + 1];
+    }
+    return out;
+  };
+  const balanceOffsets = offsetsOf(flows);
+  /** The same 31-day offsets per account, for the account chips on the balance card. */
+  const accountOffsets: Record<string, number[]> = {};
+  for (const [id, dayFlows] of accountFlows) {
+    accountOffsets[id] = offsetsOf(dayFlows);
   }
   const left = monthlySpendAllowance(monthTx, month, window, limit, now).leftRial;
   return {
     accountsTotalRial,
     balanceOffsets,
+    accountOffsets,
     seriesStartMs: seriesStart.getTime(),
     topAccounts: snapshot.accounts
       .filter(a => (a.balanceRial || 0) > 0)
