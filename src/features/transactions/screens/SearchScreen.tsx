@@ -2,20 +2,17 @@ import React, { useDeferredValue, useMemo, useState } from 'react';
 import { parseSearchQuery } from '../../../engine/search/parseQuery';
 import { FlatList, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Search } from 'lucide-react-native';
+import { Search, X } from 'lucide-react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppText } from '../../../components/ui/AppText';
-import { NightCanvas } from '../../../components/ui/NightCanvas';
-import { GlassPanel } from '../../../components/ui/GlassPanel';
-import { ScreenHeader } from '../../../components/ui/ScreenHeader';
-import { FilterChip } from '../../../components/ui/FilterChip';
-import { EmptyState } from '../../../components/feedback/EmptyState';
+import { PressScale } from '../../../components/ui/PressScale';
+import { LChip, LHeader, LStatusScrim, useLapis } from '../../../components/lapis/Lapis';
+import { LEmptyState } from '../../../components/lapis/LEmptyState';
+import { LAPIS_FONT, LAPIS_RADIUS, LAPIS_TYPE } from '../../../theme/lapis';
 import { TransactionRow } from '../../../components/lists/TransactionRow';
 import { SwipeTxRow } from '../../../components/lists/SwipeTxRow';
 import { t, interpolate } from '../../../i18n';
 import { useFinanceStore } from '../../../store/finance/store';
-import { useAppTheme } from '../../../theme/ThemeBridge';
-import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { formatTomanFromRial, displayUnitLabel } from '../../../utils/currency/money';
 import { toEnglishDigits, toPersianDigits } from '../../../utils/numbers/digits';
 import { isExpenseLike, isIncomeLike } from '../../../engine/insights/analytics';
@@ -25,6 +22,7 @@ import type { RootStackParamList } from '../../../app/navigation/types';
 type Props = NativeStackScreenProps<RootStackParamList, 'Search'>;
 type Kind = 'all' | 'expense' | 'income';
 const LIMIT = 200;
+const EXAMPLES = ['کافه ماه قبل', 'بیشتر از ۵۰۰ هزار', 'اسنپ این ماه'];
 
 const fold = (text: string) =>
   toEnglishDigits(text)
@@ -36,7 +34,7 @@ const fold = (text: string) =>
 /** Every transaction, searched by merchant, notes, category name and amount (toman or rial). */
 export function SearchScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
-  const { colors } = useAppTheme();
+  const { p } = useLapis();
   const dict = t();
   const transactions = useFinanceStore(s => s.snapshot.transactions);
   const hidden = useFinanceStore(s => s.snapshot.settings.hideBalances);
@@ -91,108 +89,113 @@ export function SearchScreen({ navigation }: Props) {
     };
   }, [deferred, kind, transactions, dict.categories]);
 
-  const styles = useThemedStyles((c, th) => ({
-    head: {
-      paddingHorizontal: th.spacing.lg,
-      paddingTop: insets.top + 8,
-      gap: 12,
-      paddingBottom: 8,
-    },
-    field: {
-      flexDirection: 'row-reverse',
-      alignItems: 'center',
-      gap: 10,
-      paddingHorizontal: 14,
-      minHeight: 50,
-    },
-    input: { flex: 1, color: c.text, fontSize: 15, fontFamily: th.typography.fontFamily.regular },
-    chips: { flexDirection: 'row-reverse', gap: 8 },
-    understood: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6 },
-    understoodChip: {
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-      borderRadius: 999,
-      backgroundColor: c.text,
-    },
-    understoodText: { color: c.background, fontSize: 12 },
-    summary: { flexDirection: 'row-reverse', justifyContent: 'space-between' },
-    muted: { color: c.textMuted, fontSize: 12 },
-    list: { paddingHorizontal: th.spacing.lg, paddingBottom: insets.bottom + 24 },
-  }));
-
   return (
-    <NightCanvas>
-      <View style={styles.head}>
-        <ScreenHeader title={dict.search.title} onBack={() => navigation.goBack()} />
-        <GlassPanel strong radius={18} style={styles.field}>
-          <Search size={18} color={colors.textMuted} />
-          <TextInput
-            autoFocus
-            value={query}
-            onChangeText={setQuery}
-            placeholder={dict.search.placeholder}
-            placeholderTextColor={colors.textMuted}
-            textAlign="right"
-            returnKeyType="search"
-            accessibilityLabel={dict.search.a11y}
-            style={styles.input}
-          />
-        </GlassPanel>
-        <View style={styles.chips}>
-          {(['all', 'expense', 'income'] as Kind[]).map(k => (
-            <FilterChip
-              key={k}
-              label={dict.search[k]}
-              active={kind === k}
-              onPress={() => setKind(k)}
+    <View style={{ flex: 1, backgroundColor: p.bg }}>
+      <View style={{ paddingTop: insets.top, paddingBottom: 8 }}>
+        <LHeader title={dict.search.title} onBack={() => navigation.goBack()} />
+        <View style={{ paddingHorizontal: 16, gap: 12 }}>
+          <View
+            style={{
+              flexDirection: 'row-reverse',
+              alignItems: 'center',
+              gap: 10,
+              paddingHorizontal: 14,
+              height: 52,
+              borderRadius: LAPIS_RADIUS.control,
+              backgroundColor: p.surface,
+              borderWidth: 1,
+              borderColor: query ? p.lapis : p.line2,
+            }}>
+            <Search size={18} color={query ? p.lapis : p.muted} />
+            <TextInput
+              autoFocus
+              value={query}
+              onChangeText={setQuery}
+              placeholder={dict.search.placeholder}
+              placeholderTextColor={p.faint}
+              textAlign="right"
+              returnKeyType="search"
+              accessibilityLabel={dict.search.a11y}
+              style={{ flex: 1, color: p.ink, fontSize: 15, fontFamily: LAPIS_FONT.regular }}
             />
-          ))}
-        </View>
-        {chips.length ? (
-          <View style={styles.understood}>
-            {chips.map(chip => (
-              <View key={chip} style={styles.understoodChip}>
-                <AppText style={styles.understoodText}>{toPersianDigits(chip)}</AppText>
-              </View>
+            {query ? (
+              <PressScale onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="پاک کردن" hitSlop={8}>
+                <X size={18} color={p.muted} />
+              </PressScale>
+            ) : null}
+          </View>
+          <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+            {(['all', 'expense', 'income'] as Kind[]).map(k => (
+              <LChip key={k} label={dict.search[k]} selected={kind === k} onPress={() => setKind(k)} />
             ))}
           </View>
-        ) : null}
-        {count > 0 ? (
-          <View style={styles.summary}>
-            <AppText style={styles.muted}>
-              {interpolate(dict.search.results, { n: toPersianDigits(count) })}
-            </AppText>
-            <AppText style={styles.muted}>
-              {`${dict.search.total} ${
-                hidden ? '••••' : formatTomanFromRial(total)
-              } ${displayUnitLabel()}`}
-            </AppText>
-          </View>
-        ) : null}
+          {chips.length ? (
+            <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+              <AppText style={[LAPIS_TYPE.caption, { color: p.muted }]}>فهمیدم:</AppText>
+              {chips.map(chip => (
+                <View key={chip} style={{ paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: p.lapisSoft }}>
+                  <AppText style={[LAPIS_TYPE.caption, { color: p.lapisText, fontFamily: LAPIS_FONT.semibold }]}>{toPersianDigits(chip)}</AppText>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {!query ? (
+            <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              <AppText style={[LAPIS_TYPE.caption, { color: p.muted }]}>مثلاً:</AppText>
+              {EXAMPLES.map(e => (
+                <PressScale
+                  key={e}
+                  onPress={() => setQuery(e)}
+                  accessibilityRole="button"
+                  style={{ height: 32, paddingHorizontal: 12, borderRadius: 16, justifyContent: 'center', backgroundColor: p.surface, borderWidth: 1, borderColor: p.line }}>
+                  <AppText style={[LAPIS_TYPE.caption, { color: p.ink }]}>{e}</AppText>
+                </PressScale>
+              ))}
+            </View>
+          ) : null}
+          {count > 0 ? (
+            <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between' }}>
+              <AppText style={[LAPIS_TYPE.caption, { color: p.muted }]}>{interpolate(dict.search.results, { n: toPersianDigits(count) })}</AppText>
+              <AppText style={[LAPIS_TYPE.caption, { color: p.text2, fontFamily: LAPIS_FONT.semibold }]}>
+                {`${dict.search.total} ${hidden ? '••••' : formatTomanFromRial(total)} ${displayUnitLabel()}`}
+              </AppText>
+            </View>
+          ) : null}
+        </View>
       </View>
       <FlatList
         data={rows}
         keyExtractor={tx => tx.id}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.list}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24 }}
         initialNumToRender={14}
         windowSize={7}
-        ListEmptyComponent={
-          <EmptyState Icon={Search} title={dict.search.empty} subtitle={dict.search.emptyHint} />
-        }
+        ListEmptyComponent={<LEmptyState icon={Search} title={dict.search.empty} body={dict.search.emptyHint} style={{ marginTop: 8 }} />}
         renderItem={({ item, index }) => (
-          <SwipeTxRow tx={item}>
-            <TransactionRow
-              tx={item}
-              compact
-              grouped
-              hidden={hidden}
-              isLast={index === rows.length - 1}
-              onPress={() => navigation.navigate('TransactionDetails', { id: item.id })}
-            />
-          </SwipeTxRow>
+          <View
+            style={{
+              backgroundColor: p.surface,
+              borderTopLeftRadius: index === 0 ? LAPIS_RADIUS.card : 0,
+              borderTopRightRadius: index === 0 ? LAPIS_RADIUS.card : 0,
+              borderBottomLeftRadius: index === rows.length - 1 ? LAPIS_RADIUS.card : 0,
+              borderBottomRightRadius: index === rows.length - 1 ? LAPIS_RADIUS.card : 0,
+              overflow: 'hidden',
+              paddingHorizontal: 4,
+            }}>
+            <SwipeTxRow tx={item}>
+              <TransactionRow
+                tx={item}
+                compact
+                grouped
+                hidden={hidden}
+                isLast={index === rows.length - 1}
+                onPress={() => navigation.navigate('TransactionDetails', { id: item.id })}
+              />
+            </SwipeTxRow>
+          </View>
         )}
       />
-    </NightCanvas>
+      <LStatusScrim />
+    </View>
   );
 }

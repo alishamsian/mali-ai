@@ -56,7 +56,7 @@ import { APP_VERSION } from '../../../app/config/version';
 import { LButton, LCard, LChip, LStatusScrim, useLapis } from '../../../components/lapis/Lapis';
 import { LAPIS_FONT, LAPIS_TYPE } from '../../../theme/lapis';
 import { BankEmblem } from '../../../components/banks/BankEmblem';
-import { Bug, FlaskConical, HeartPulse, History, Inbox, Lock, MessageSquare, Plus, RefreshCw } from 'lucide-react-native';
+import { Bug, FlaskConical, HeartPulse, History, Inbox, KeyRound, Lock, MessageSquare, Plus, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react-native';
 import { appDownloadUrl, DISTRIBUTION_CHANNEL, STORE_NAMES } from '../../../app/config/distribution';
 import { openAppDownloadPage, shareAppDownload } from '../../../services/update/distributionActions';
 import { isSupabaseConfigured } from '../../../services/supabase/client';
@@ -392,63 +392,6 @@ export function SettingsBanksSmsScreen() {
   );
 }
 
-export function SettingsAccountsScreen() {
-  const dict = t();
-  const navigation = useNavigation<Nav>();
-  const snapshot = useFinanceStore(s => s.snapshot);
-  const update = useFinanceStore(s => s.updateSettings);
-  const settings = withSettingsDefaults(snapshot.settings);
-  const accounts = snapshot.accounts.filter(
-    a => a.kind === 'bank' || a.kind === 'cash' || a.kind === 'card',
-  );
-
-  const pickDefault = () => {
-    if (accounts.length === 0) {
-      navigateRoot(navigation, 'Main', { screen: 'Vault' });
-      return;
-    }
-    appAlert(dict.settings.defaultAccount, dict.settings.pickDefaultAccount, [
-      ...accounts.map(a => ({
-        text: a.id === settings.defaultAccountId ? `✓ ${a.name}` : a.name,
-        onPress: () => update({ defaultAccountId: a.id }),
-      })),
-      { text: dict.common.cancel, style: 'cancel' as const },
-    ]);
-  };
-
-  return (
-    <Shell title={dict.settings.categories.accountsPayments}>
-      <SettingsSection title={dict.settings.sections.accounts}>
-        <SettingsNavRow
-          title={dict.settings.manageAccounts}
-          subtitle={`${toPersianDigits(String(snapshot.accounts.length))} ${
-            dict.settings.itemUnit
-          }`}
-          onPress={() => navigateRoot(navigation, 'Main', { screen: 'Vault' })}
-        />
-        <SettingsNavRow
-          title={dict.settings.defaultAccount}
-          subtitle={
-            accounts.find(a => a.id === settings.defaultAccountId)?.name ?? dict.settings.notSet
-          }
-          onPress={pickDefault}
-        />
-        <SettingsNavRow
-          title={dict.settings.categories.assetsValuation}
-          subtitle={dict.settings.assetsReuseHint}
-          onPress={() => navigateRoot(navigation, 'SettingsAssets')}
-        />
-        <SettingsNavRow
-          title={dict.settings.categories.currenciesPrices}
-          subtitle={dict.settings.pricesHonestHint}
-          onPress={() => navigateRoot(navigation, 'SettingsPrices')}
-          last
-        />
-      </SettingsSection>
-    </Shell>
-  );
-}
-
 export function SettingsBudgetsScreen() {
   const dict = t();
   const navigation = useNavigation<Nav>();
@@ -668,8 +611,7 @@ export function SettingsNotificationsPrefsScreen() {
 }
 
 export function SettingsSecurityScreen() {
-  const styles = useThemedStyles(createCategoryStyles);
-  const { colors } = useAppTheme();
+  const { p } = useLapis();
   const dict = t();
   const navigation = useNavigation<Nav>();
   const snapshot = useFinanceStore(s => s.snapshot);
@@ -745,6 +687,23 @@ export function SettingsSecurityScreen() {
 
   return (
     <Shell title={dict.settings.categories.security}>
+      <LCard style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+        <View style={{ width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: settings.appLockEnabled ? p.positiveSoft : p.warnSoft }}>
+          {settings.appLockEnabled ? <ShieldCheck size={22} color={p.positive} /> : <ShieldAlert size={22} color={p.warn} />}
+        </View>
+        <View style={{ flex: 1 }}>
+          <AppText style={[LAPIS_TYPE.label, { alignSelf: 'stretch', textAlign: 'right', color: p.ink, fontFamily: LAPIS_FONT.semibold }]}>
+            {settings.appLockEnabled ? 'قفل روشنه' : 'قفل خاموشه'}
+          </AppText>
+          <AppText style={[LAPIS_TYPE.caption, { alignSelf: 'stretch', textAlign: 'right', color: p.muted }]}>
+            {settings.appLockEnabled
+              ? settings.biometricUnlock
+                ? 'با رمز یا اثر انگشت باز می‌شه.'
+                : 'هر بار با رمز شش‌رقمی باز می‌شه.'
+              : 'هر کسی گوشی دستش باشه، حساب‌هات رو می‌بینه.'}
+          </AppText>
+        </View>
+      </LCard>
       <SettingsSection title={dict.settings.sections.security}>
         <SettingsToggleRow
           title={dict.profile.appLock}
@@ -765,44 +724,55 @@ export function SettingsSecurityScreen() {
           last
         />
       </SettingsSection>
-      <TextInput
-        value={pin}
-        onChangeText={v => setPin(v.replace(/\D/g, '').slice(0, 6))}
-        placeholder={settings.appLockEnabled ? dict.profile.changePin : dict.profile.setPin}
-        placeholderTextColor={colors.textMuted}
-        keyboardType="number-pad"
-        secureTextEntry
-        textAlign="right"
-        maxLength={6}
-        style={styles.input}
-      />
-      <AppText style={styles.hint}>{dict.profile.pinSetupHint}</AppText>
-      {settings.appLockEnabled ? (
-        <PrimaryButton
-          label={dict.settings.changePinAction}
-          onPress={() => {
-            if (!pinLooksValid(pin)) {
-              hapticWarn();
-              appAlert(dict.profile.pinNeededTitle, dict.profile.pinNeededBody);
-              return;
-            }
-            void (async () => {
-              try {
-                await storePin(pin);
-              } catch {
-                // The old PIN is still the one in the Keychain; say so instead of "changed".
+      <LCard style={{ gap: 10, marginTop: 4, marginBottom: 14 }}>
+        <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
+          <KeyRound size={17} color={p.lapisText} />
+          <AppText style={[LAPIS_TYPE.label, { flex: 1, textAlign: 'right', color: p.ink, fontFamily: LAPIS_FONT.semibold }]}>
+            {settings.appLockEnabled ? dict.profile.changePin : dict.profile.setPin}
+          </AppText>
+        </View>
+        <TextInput
+          value={pin}
+          onChangeText={v => setPin(v.replace(/\D/g, '').slice(0, 6))}
+          placeholder="••••••"
+          placeholderTextColor={p.faint}
+          keyboardType="number-pad"
+          secureTextEntry
+          textAlign="center"
+          maxLength={6}
+          accessibilityLabel={settings.appLockEnabled ? dict.profile.changePin : dict.profile.setPin}
+          style={{ height: 54, borderRadius: 16, borderWidth: 1, borderColor: pin ? p.lapis : p.line2, backgroundColor: p.surface, color: p.ink, fontSize: 22, letterSpacing: 10, fontFamily: LAPIS_FONT.bold }}
+        />
+        <AppText style={[LAPIS_TYPE.caption, { textAlign: 'right', color: p.muted }]}>{dict.profile.pinSetupHint}</AppText>
+        {settings.appLockEnabled ? (
+          <LButton
+            label={dict.settings.changePinAction}
+            kind="soft"
+            size="md"
+            disabled={!pinLooksValid(pin)}
+            onPress={() => {
+              if (!pinLooksValid(pin)) {
                 hapticWarn();
-                appAlert(dict.profile.lockErrorTitle, dict.profile.lockErrorBody);
+                appAlert(dict.profile.pinNeededTitle, dict.profile.pinNeededBody);
                 return;
               }
-              setPin('');
-              hapticSuccess();
-              appAlert(dict.profile.pinChangedTitle, dict.profile.pinChangedBody);
-            })();
-          }}
-        />
-      ) : null}
-      <View style={{ height: 12 }} />
+              void (async () => {
+                try {
+                  await storePin(pin);
+                } catch {
+                  // The old PIN is still the one in the Keychain; say so instead of "changed".
+                  hapticWarn();
+                  appAlert(dict.profile.lockErrorTitle, dict.profile.lockErrorBody);
+                  return;
+                }
+                setPin('');
+                hapticSuccess();
+                appAlert(dict.profile.pinChangedTitle, dict.profile.pinChangedBody);
+              })();
+            }}
+          />
+        ) : null}
+      </LCard>
       <SettingsSection title={dict.settings.sections.open}>
         <SettingsNavRow
           title={dict.profile.privacy}

@@ -106,8 +106,8 @@ android {
         applicationId "ir.maliai.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 37
-        versionName "1.26.0"
+        versionCode 38
+        versionName "1.27.0"
         // فقط منابع لازم — حذف ترجمه‌های اضافی کتابخانه‌ها
         resConfigs "en", "fa"
     }

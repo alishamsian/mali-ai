@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { FileText, HandCoins, Landmark, Repeat } from 'lucide-react-native';
+import { Calculator, FileText, HandCoins, Landmark, Repeat } from 'lucide-react-native';
 import { AppText } from '../../../components/ui/AppText';
 import { MoneyText } from '../../../components/ui/MoneyText';
 import { PressScale } from '../../../components/ui/PressScale';
@@ -211,7 +211,7 @@ export function PaymentsPanel() {
               : 'چک‌های صادره و دریافتی'
           }
           chevron
-          onPress={() => nav.navigate('Obligations', { tab: 'cheques' })}
+          onPress={() => nav.navigate('Cheques')}
           testID="plan-cheques"
         />
         <LRow
@@ -231,6 +231,16 @@ export function PaymentsPanel() {
           chevron
           divider
           onPress={() => nav.navigate('Obligations', { tab: 'debts' })}
+        />
+        <LRow
+          icon={Calculator}
+          tone="brand"
+          title="ماشین‌حساب مالی"
+          subtitle="وام، قسطی، سپرده و ارزش واقعی پول"
+          chevron
+          divider
+          onPress={() => nav.navigate('Analyzer')}
+          testID="plan-analyzer"
         />
       </LCard>
     </View>

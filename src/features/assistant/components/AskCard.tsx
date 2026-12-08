@@ -9,8 +9,8 @@ import { hapticTap } from '../../../utils/haptics';
 import { COPY } from '../copy';
 import { AssistantOrb } from './AssistantOrb';
 
-/** Home's doorway to the assistant: reads like a search field, opens the conversation. */
-export function AskCard({ onPress }: { onPress: () => void }) {
+/** Home's doorway to the assistant: one compact row carrying today's read of the month; opens the conversation. */
+export function AskCard({ insight, onPress }: { insight?: string | null; onPress: () => void }) {
   const { p, mode } = useLapis();
   return (
     <PressScale
@@ -28,6 +28,7 @@ export function AskCard({ onPress }: { onPress: () => void }) {
           gap: 12,
           marginHorizontal: 16,
           marginTop: 16,
+          marginBottom: 12,
           paddingHorizontal: 12,
           paddingVertical: 10,
           borderRadius: LAPIS_RADIUS.card,
@@ -40,8 +41,8 @@ export function AskCard({ onPress }: { onPress: () => void }) {
       <AssistantOrb size={40} breathing />
       <View style={{ flex: 1 }}>
         <AppText style={[LAPIS_TYPE.cardTitle, { color: p.ink, textAlign: 'right' }]}>{COPY.askCardTitle}</AppText>
-        <AppText numberOfLines={1} style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'right' }]}>
-          {COPY.askCardHint}
+        <AppText numberOfLines={2} style={[LAPIS_TYPE.caption, { color: insight ? p.text2 : p.muted, textAlign: 'right' }]}>
+          {insight || COPY.askCardHint}
         </AppText>
       </View>
       <ChevronLeft size={18} color={p.faint} />

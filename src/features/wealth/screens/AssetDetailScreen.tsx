@@ -1,44 +1,49 @@
 import { appAlert } from '../../../components/ui/AppAlert';
 import React, { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Pencil, SearchX } from 'lucide-react-native';
+import { LButton, LCard, LCardHeader, LHeader, LIconButton, LStatusScrim, useLapis } from '../../../components/lapis/Lapis';
+import { LEmptyState } from '../../../components/lapis/LEmptyState';
+import { LAPIS_FONT, LAPIS_TYPE } from '../../../theme/lapis';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { NightCanvas } from '../../../components/ui/NightCanvas';
 import { AppText } from '../../../components/ui/AppText';
 import { Sparkline } from '../../../components/charts/Charts';
-import { useAppTheme } from '../../../theme/ThemeBridge';
-import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { t, interpolate } from '../../../i18n';
-import { formatTomanFromRial, displayUnitLabel } from '../../../utils/currency/money';
+import { formatCompactToman, formatTomanFromRial, displayUnitLabel } from '../../../utils/currency/money';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import { useFinanceStore } from '../../../store/finance/store';
-import { EmptyState } from '../../../components/feedback/EmptyState';
 import type { RootStackParamList } from '../../../app/navigation/types';
 import { ASSET_CLASS_META, resolveAssetClass } from '../catalog/classes';
 import { holdingPerformance } from '../engine/portfolio';
 
-function Row({ k, v }: { k: string; v: string }) {
-  const styles = useThemedStyles((colors, theme) => ({
-    row: {
-      flexDirection: 'row-reverse',
-      justifyContent: 'space-between',
-      paddingVertical: 7,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.border,
-    },
-    rowK: { color: colors.textMuted, fontSize: 12 },
-    rowV: {
-      color: colors.text,
-      fontSize: 13,
-      fontFamily: theme.typography.fontFamily.semibold,
-    },
-  }));
+function Rows({ rows }: { rows: { k: string; v: string }[] }) {
+  const { p } = useLapis();
   return (
-    <View style={styles.row}>
-      <AppText style={styles.rowK}>{k}</AppText>
-      <AppText style={styles.rowV}>{v}</AppText>
-    </View>
+    <>
+      {rows.map((r, i) => (
+        <View key={r.k} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, minHeight: 46, borderTopWidth: i ? 1 : 0, borderColor: p.line }}>
+          <AppText style={[LAPIS_TYPE.caption, { color: p.text2, textAlign: 'right' }]}>{r.k}</AppText>
+          <AppText style={[LAPIS_TYPE.label, { flex: 1, color: p.ink, textAlign: 'left', fontFamily: LAPIS_FONT.semibold }]} numberOfLines={1}>
+            {r.v}
+          </AppText>
+        </View>
+      ))}
+    </>
+  );
+}
+
+function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
+  const { p } = useLapis();
+  return (
+    <LCard style={{ width: '48.5%', paddingVertical: 14, gap: 2 }}>
+      <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'right' }]}>{label}</AppText>
+      <AppText style={[LAPIS_TYPE.heading, { color: tone ?? p.ink, textAlign: 'right' }]} numberOfLines={1}>
+        {value}
+      </AppText>
+      {sub ? <AppText style={[LAPIS_TYPE.micro, { color: p.muted, textAlign: 'right' }]}>{sub}</AppText> : null}
+    </LCard>
   );
 }
 
@@ -46,55 +51,7 @@ export function AssetDetailScreen() {
   const insets = useSafeAreaInsets();
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'AssetDetail'>>();
-  const { colors, mode } = useAppTheme();
-  const isLight = mode === 'light';
-  const panelBg = isLight ? colors.surfaceSolid : 'rgba(255,255,255,0.035)';
-  const styles = useThemedStyles((c, th) => ({
-    header: {
-      flexDirection: 'row-reverse',
-      justifyContent: 'space-between',
-      marginBottom: 14,
-    },
-    hero: {
-      borderRadius: 22,
-      borderWidth: 1,
-      padding: 20,
-      alignItems: 'center',
-      marginBottom: 14,
-    },
-    classTag: { fontSize: 12, color: c.textMuted },
-    title: {
-      marginTop: 6,
-      fontSize: 18,
-      fontFamily: th.typography.fontFamily.semibold,
-      color: c.text,
-      textAlign: 'center',
-    },
-    value: {
-      marginTop: 14,
-      fontSize: 30,
-      fontFamily: th.typography.fontFamily.semibold,
-      color: c.text,
-    },
-    toman: { fontSize: 12, color: c.textMuted, marginTop: 2 },
-    priceSrc: { marginTop: 12, fontSize: 11, color: c.textMuted },
-    block: {
-      borderRadius: 18,
-      padding: 14,
-      marginBottom: 12,
-      backgroundColor: panelBg,
-      borderWidth: 1,
-      borderColor: c.border,
-    },
-    blockTitle: {
-      textAlign: 'right',
-      marginBottom: 10,
-      fontFamily: th.typography.fontFamily.semibold,
-      color: c.text,
-    },
-    notes: { textAlign: 'right', color: c.text, lineHeight: 22 },
-    delete: { alignItems: 'center', paddingVertical: 16 },
-  }));
+  const { p } = useLapis();
   const dict = t();
   const snapshot = useFinanceStore(s => s.snapshot);
   const deleteAccount = useFinanceStore(s => s.deleteAccount);
@@ -252,16 +209,16 @@ export function AssetDetailScreen() {
 
   if (!account || !content) {
     return (
-      <NightCanvas>
-        <View style={{ paddingTop: insets.top + 24, paddingHorizontal: 20 }}>
-          <EmptyState
-            title={dict.wealth.notFound}
-            subtitle={dict.wealth.notFoundHint}
-            actionLabel={dict.common.back}
-            onAction={() => nav.goBack()}
-          />
-        </View>
-      </NightCanvas>
+      <View style={{ flex: 1, backgroundColor: p.bg, paddingTop: insets.top }}>
+        <LHeader title={dict.wealth.notFound} onBack={() => nav.goBack()} />
+        <LEmptyState
+          icon={SearchX}
+          title={dict.wealth.notFound}
+          body={dict.wealth.notFoundHint}
+          primary={{ label: dict.common.back, onPress: () => nav.goBack() }}
+          style={{ marginHorizontal: 16 }}
+        />
+      </View>
     );
   }
 
@@ -287,105 +244,79 @@ export function AssetDetailScreen() {
     ]);
   };
 
+  const mask = (rial: number) => (hidden ? '••••' : formatCompactToman(rial));
+  const plTone = plUp ? p.positive : p.expense;
+  const plPct = perf.unrealizedPlPct != null ? `${toPersianDigits(Math.abs(perf.unrealizedPlPct).toFixed(1))}٪ ${plUp ? 'سود' : 'زیان'}` : undefined;
+  const edit = () => nav.navigate('AddWealthAsset', { id: account.id, assetClass: cls });
+
   return (
-    <NightCanvas>
-      <ScrollView
-        contentContainerStyle={{
-          paddingTop: insets.top + 12,
-          paddingBottom: insets.bottom + 48,
-          paddingHorizontal: 16,
-        }}>
-        <View style={styles.header}>
-          <Pressable onPress={() => nav.goBack()}>
-            <AppText style={{ color: colors.textMuted }}>{dict.common.back}</AppText>
-          </Pressable>
-          <Pressable
-            onPress={() => nav.navigate('AddWealthAsset', { id: account.id, assetClass: cls })}>
-            <AppText style={{ color: colors.primary }}>{dict.accounts.edit}</AppText>
-          </Pressable>
-        </View>
+    <View style={{ flex: 1, backgroundColor: p.bg }}>
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: insets.bottom + 32 }}>
+        <LHeader
+          title={account.name}
+          onBack={() => nav.goBack()}
+          end={<LIconButton icon={Pencil} onPress={edit} accessibilityLabel={dict.accounts.edit} />}
+        />
+        <View style={{ paddingHorizontal: 16, gap: 12 }}>
+          <LCard style={{ gap: 4, overflow: 'hidden' }} testID="asset-hero">
+            <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
+                <View style={{ width: 28, height: 28, borderRadius: 9, backgroundColor: meta.accentMuted, alignItems: 'center', justifyContent: 'center' }}>
+                  <AppText style={{ fontSize: 12, lineHeight: 18, color: meta.accent, fontFamily: LAPIS_FONT.bold }}>{dict.wealth.classes[cls].charAt(0)}</AppText>
+                </View>
+                <AppText style={[LAPIS_TYPE.caption, { color: p.muted }]}>{`ارزش الان — ${dict.wealth.classes[cls]}`}</AppText>
+              </View>
+              <AppText style={[LAPIS_TYPE.micro, { color: p.faint }]}>
+                {account.priceSource === 'provider' ? dict.wealth.sourceProvider : dict.wealth.sourceManual}
+              </AppText>
+            </View>
+            <View style={{ flexDirection: 'row-reverse', alignItems: 'baseline', gap: 6, marginTop: 4 }}>
+              <AppText style={[LAPIS_TYPE.display, { color: p.ink }]}>{hidden ? '••••••' : formatTomanFromRial(perf.netValueRial)}</AppText>
+              <AppText style={[LAPIS_TYPE.label, { color: p.muted }]}>{displayUnitLabel()}</AppText>
+            </View>
+            {perf.supportsPl && plPct ? (
+              <View style={{ alignSelf: 'flex-end', borderRadius: 99, backgroundColor: plUp ? p.positiveSoft : p.expenseSoft, paddingHorizontal: 10, paddingVertical: 3 }}>
+                <AppText style={[LAPIS_TYPE.caption, { color: plTone, fontFamily: LAPIS_FONT.semibold }]}>
+                  {`${hidden ? '••••' : formatCompactToman(Math.abs(perf.unrealizedPlRial))} — ${plPct}`}
+                </AppText>
+              </View>
+            ) : null}
+            {history.length >= 2 ? (
+              <View style={{ marginTop: 10, alignItems: 'center' }}>
+                <Sparkline points={history} color={meta.accent} width={320} height={80} />
+              </View>
+            ) : null}
+          </LCard>
 
-        <View
-          style={[
-            styles.hero,
-            { backgroundColor: meta.accentMuted, borderColor: `${meta.accent}44` },
-          ]}>
-          <AppText style={styles.classTag}>{dict.wealth.classes[cls]}</AppText>
-          <AppText style={styles.title}>{account.name}</AppText>
-          <AppText style={styles.value}>
-            {hidden ? '••••••••' : formatTomanFromRial(perf.netValueRial)}
-          </AppText>
-          <AppText style={styles.toman}>{displayUnitLabel()}</AppText>
-          {perf.supportsPl && perf.unrealizedPlPct != null ? (
-            <AppText style={{ color: plUp ? colors.income : colors.expense, marginTop: 10 }}>
-              {plUp ? '+' : ''}
-              {toPersianDigits(perf.unrealizedPlPct.toFixed(1))}٪ ·{' '}
-              {hidden ? '••••' : formatTomanFromRial(perf.unrealizedPlRial)}
-            </AppText>
-          ) : null}
-          <AppText style={styles.priceSrc}>
-            {dict.wealth.lastUpdate}:{' '}
-            {account.priceSource === 'provider'
-              ? dict.wealth.sourceProvider
-              : dict.wealth.sourceManual}
-          </AppText>
-        </View>
-
-        {history.length >= 2 ? (
-          <View style={styles.block}>
-            <AppText style={styles.blockTitle}>{dict.wealth.history}</AppText>
-            <Sparkline points={history} color={meta.accent} width={320} height={70} />
+          <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 }}>
+            <Stat label={dict.wealth.currentValue} value={mask(perf.currentValueRial)} />
+            <Stat label={dict.wealth.costBasis} value={mask(perf.costBasisRial)} sub="بهای خرید تو" />
+            {perf.supportsPl ? <Stat label={dict.wealth.unrealizedPl} value={mask(perf.unrealizedPlRial)} sub={plPct} tone={plTone} /> : null}
+            {perf.liabilityRial > 0 ? <Stat label={dict.wealth.liability} value={mask(perf.liabilityRial)} tone={p.expense} /> : null}
+            <Stat label={dict.wealth.liquidityLabel} value={dict.wealth.liquidity[account.liquidity ?? meta.defaultLiquidity]} />
           </View>
-        ) : null}
 
-        <View style={styles.block}>
-          <AppText style={styles.blockTitle}>{dict.wealth.performance}</AppText>
-          <Row
-            k={dict.wealth.currentValue}
-            v={hidden ? '••••' : formatTomanFromRial(perf.currentValueRial)}
-          />
-          <Row
-            k={dict.wealth.costBasis}
-            v={hidden ? '••••' : formatTomanFromRial(perf.costBasisRial)}
-          />
-          {perf.liabilityRial > 0 ? (
-            <Row
-              k={dict.wealth.liability}
-              v={hidden ? '••••' : formatTomanFromRial(perf.liabilityRial)}
-            />
+          {typeRows.length > 0 ? (
+            <LCard style={{ paddingVertical: 4 }}>
+              <LCardHeader title={dict.wealth.details} />
+              <Rows rows={typeRows} />
+            </LCard>
           ) : null}
-          {perf.supportsPl ? (
-            <Row
-              k={dict.wealth.unrealizedPl}
-              v={hidden ? '••••' : formatTomanFromRial(perf.unrealizedPlRial)}
-            />
+
+          {account.notes ? (
+            <LCard style={{ gap: 6 }}>
+              <AppText style={[LAPIS_TYPE.cardTitle, { color: p.ink, textAlign: 'right' }]}>{dict.wealth.fields.notes}</AppText>
+              <AppText style={[LAPIS_TYPE.body, { color: p.text2, textAlign: 'right' }]}>{account.notes}</AppText>
+            </LCard>
           ) : null}
-          <Row
-            k={dict.wealth.liquidityLabel}
-            v={dict.wealth.liquidity[account.liquidity ?? meta.defaultLiquidity]}
-          />
+
+          <View style={{ flexDirection: 'row-reverse', gap: 8, marginTop: 4 }}>
+            <LButton label={dict.accounts.edit} onPress={edit} style={{ flex: 1 }} />
+            <LButton label={dict.transactions.delete} kind="danger" onPress={remove} style={{ flex: 1 }} />
+          </View>
         </View>
-
-        {typeRows.length > 0 ? (
-          <View style={styles.block}>
-            <AppText style={styles.blockTitle}>{dict.wealth.details}</AppText>
-            {typeRows.map(r => (
-              <Row key={r.k} k={r.k} v={r.v} />
-            ))}
-          </View>
-        ) : null}
-
-        {account.notes ? (
-          <View style={styles.block}>
-            <AppText style={styles.blockTitle}>{dict.wealth.fields.notes}</AppText>
-            <AppText style={styles.notes}>{account.notes}</AppText>
-          </View>
-        ) : null}
-
-        <Pressable style={styles.delete} onPress={remove}>
-          <AppText style={{ color: colors.expense }}>{dict.transactions.delete}</AppText>
-        </Pressable>
       </ScrollView>
-    </NightCanvas>
+      <LStatusScrim />
+    </View>
   );
 }

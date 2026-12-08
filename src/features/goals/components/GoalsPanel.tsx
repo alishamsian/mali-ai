@@ -1,12 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import { TextInput, View } from 'react-native';
-import { GraduationCap, PiggyBank, Plane, ShieldCheck, Target, Wallet, type LucideIcon } from 'lucide-react-native';
+import { GraduationCap, PiggyBank, Plane, ShieldCheck, Sparkles, Target, Trophy, Wallet, type LucideIcon } from 'lucide-react-native';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootStackParamList } from '../../../app/navigation/types';
 import { AppText } from '../../../components/ui/AppText';
 import { MoneyText } from '../../../components/ui/MoneyText';
 import { PressScale } from '../../../components/ui/PressScale';
 import { AmountInput } from '../../../components/ui/AmountInput';
 import { appAlert } from '../../../components/ui/AppAlert';
-import { LButton, LCard, LChip, LHero, LLink, LPill, LProgress, LRing, LRow, useLapis } from '../../../components/lapis/Lapis';
+import { LButton, LCard, LChip, LHero, LLink, LPill, LProgress, LRing, LRow, LSwitch, useLapis } from '../../../components/lapis/Lapis';
 import { LAPIS_FONT, LAPIS_ON_HERO, LAPIS_RADIUS, LAPIS_TYPE } from '../../../theme/lapis';
 import { interpolate, t } from '../../../i18n';
 import { formatCompactToman, tomanToRial } from '../../../utils/currency/money';
@@ -28,10 +31,11 @@ const KIND_HUE: Record<GoalKind, readonly [string, string]> = {
 };
 const MILESTONES = [0.25, 0.5, 0.75] as const;
 const DEADLINES: { label: string; months: number | null }[] = [
-  { label: 'بدون موعد', months: null },
-  { label: '۳ ماه', months: 3 },
   { label: '۶ ماه', months: 6 },
   { label: '۱ سال', months: 12 },
+  { label: '۲ سال', months: 24 },
+  { label: '۳ سال', months: 36 },
+  { label: 'بدون موعد', months: null },
 ];
 
 /** Months (Jalali «YYYY-MM», oldest first) of the last `count` months including this one. */
@@ -90,13 +94,16 @@ export function GoalsPanel({ formOpen, onFormOpenChange }: { formOpen: boolean; 
   const { p, mode } = useLapis();
   const dict = t();
   const goals = useFinanceStore(s => s.snapshot.goals);
+  const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const activeChallenges = useFinanceStore(s => (s.snapshot.challenges ?? []).filter(c => c.status === 'active').length);
   const userId = useFinanceStore(s => s.snapshot.profile.id);
   const hidden = useFinanceStore(s => s.snapshot.settings.hideBalances);
   const upsertGoal = useFinanceStore(s => s.upsertGoal);
   const deleteGoal = useFinanceStore(s => s.deleteGoal);
   const contributeGoal = useFinanceStore(s => s.contributeGoal);
   const setGoalAutoDeposit = useFinanceStore(s => s.setGoalAutoDeposit);
-  const [deadlineMonths, setDeadlineMonths] = useState<number | null>(null);
+  const [deadlineMonths, setDeadlineMonths] = useState<number | null>(12);
+  const [autoOn, setAutoOn] = useState(true);
   const [auto, setAuto] = useState<string | null>(null);
   const [autoAmount, setAutoAmount] = useState('');
   const streak = useMemo(() => depositStreak(goals), [goals]);
@@ -134,8 +141,12 @@ export function GoalsPanel({ formOpen, onFormOpenChange }: { formOpen: boolean; 
     const now = new Date().toISOString();
     const deadline =
       deadlineMonths != null ? new Date(Date.now() + deadlineMonths * 30.44 * 86_400_000).toISOString() : undefined;
-    upsertGoal({ id: `goal_${Date.now()}`, userId, title: title.trim(), kind, targetRial: tomanToRial(toman), savedRial: 0, deadline, createdAt: now, updatedAt: now });
-    setDeadlineMonths(null);
+    const id = `goal_${Date.now()}`;
+    upsertGoal({ id, userId, title: title.trim(), kind, targetRial: tomanToRial(toman), savedRial: 0, deadline, createdAt: now, updatedAt: now });
+    if (autoOn && deadlineMonths != null) {
+      setGoalAutoDeposit(id, Math.round(tomanToRial(toman) / deadlineMonths));
+    }
+    setDeadlineMonths(12);
     hapticSuccess();
     setTitle('');
     setTarget('');
@@ -374,37 +385,129 @@ export function GoalsPanel({ formOpen, onFormOpenChange }: { formOpen: boolean; 
       })}
 
       {showForm ? (
-        <LCard title={dict.goals.add} style={{ gap: 12 }}>
-          {goals.length === 0 ? (
-            <AppText style={[LAPIS_TYPE.body, { color: p.text2, textAlign: 'right' }]}>{dict.goals.empty}</AppText>
-          ) : null}
-          <TextInput
-            value={title}
-            onChangeText={setTitle}
-            placeholder={dict.goals.titleField}
-            placeholderTextColor={p.faint}
-            textAlign="right"
-            style={inputStyle}
-            testID="goal-title"
-          />
-          <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 }}>
-            {KINDS.map(id => (
-              <LChip key={id} label={dict.goals[id]} icon={KIND_ICON[id]} selected={kind === id} onPress={() => setKind(id)} />
-            ))}
-          </View>
-          <AmountInput value={target} onChangeValue={setTarget} placeholder={dict.goals.target} placeholderTextColor={p.faint} inputStyle={inputStyle} />
-          <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'right' }]}>تا کی؟</AppText>
-          <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 }}>
-            {DEADLINES.map(d => (
-              <LChip key={d.label} label={d.label} selected={deadlineMonths === d.months} onPress={() => setDeadlineMonths(d.months)} />
-            ))}
-          </View>
+        <View style={{ gap: 12 }} testID="goal-form">
+          {(() => {
+            const targetRial = tomanToRial(parseIntegerAmount(target) ?? 0);
+            const monthly = deadlineMonths && targetRial ? Math.round(targetRial / deadlineMonths) : 0;
+            const KindIcon = KIND_ICON[kind];
+            const hue = hueOf(kind);
+            const endLabel = deadlineMonths != null ? toJalaliMonthYear(new Date(Date.now() + deadlineMonths * 30.44 * 86_400_000).toISOString()) : null;
+            return (
+              <LHero>
+                <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 12 }}>
+                  <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: hue, alignItems: 'center', justifyContent: 'center' }}>
+                    <KindIcon size={22} color="#FFFFFF" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <AppText style={[LAPIS_TYPE.cardTitle, { color: LAPIS_ON_HERO.text, textAlign: 'right' }]} numberOfLines={1}>
+                      {title.trim() || dict.goals[kind]}
+                    </AppText>
+                    <AppText style={[LAPIS_TYPE.caption, { color: LAPIS_ON_HERO.soft, textAlign: 'right' }]}>
+                      {targetRial ? `${formatCompactToman(targetRial)}${endLabel ? ` تا ${endLabel}` : ''}` : 'چقدر لازم داری؟'}
+                    </AppText>
+                  </View>
+                </View>
+                <AppText style={[LAPIS_TYPE.caption, { color: LAPIS_ON_HERO.soft, textAlign: 'right', marginTop: 16 }]}>
+                  {deadlineMonths != null ? 'برای رسیدن، ماهی کنار بذار' : 'بدون موعد؛ هر وقت تونستی واریز کن'}
+                </AppText>
+                <MoneyText style={[LAPIS_TYPE.display, { color: LAPIS_ON_HERO.text, textAlign: 'right' }]}>
+                  {monthly ? formatCompactToman(monthly) : '—'}
+                </MoneyText>
+              </LHero>
+            );
+          })()}
+
+          <AppText style={[LAPIS_TYPE.caption, { color: p.text2, textAlign: 'right', fontFamily: LAPIS_FONT.semibold, marginTop: 4 }]}>برای چی؟</AppText>
           <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
-            <LButton label={dict.goals.add} onPress={add} style={{ flex: 1 }} testID="goal-save" />
+            {KINDS.map(id => {
+              const on = kind === id;
+              const Icon = KIND_ICON[id];
+              const hue = hueOf(id);
+              return (
+                <PressScale
+                  key={id}
+                  onPress={() => setKind(id)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={dict.goals[id]}
+                  style={{ flex: 1, height: 78, borderRadius: 18, backgroundColor: p.surface, borderWidth: on ? 2 : 1, borderColor: on ? p.ink : p.line, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                  <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: `${hue}22`, alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon size={17} color={hue} />
+                  </View>
+                  <AppText style={[LAPIS_TYPE.micro, { color: p.ink, fontFamily: LAPIS_FONT.semibold }]}>{dict.goals[id]}</AppText>
+                </PressScale>
+              );
+            })}
+          </View>
+
+          <LCard style={{ gap: 12 }}>
+            {goals.length === 0 ? (
+              <AppText style={[LAPIS_TYPE.body, { color: p.text2, textAlign: 'right' }]}>{dict.goals.empty}</AppText>
+            ) : null}
+            <TextInput
+              value={title}
+              onChangeText={setTitle}
+              placeholder={dict.goals.titleField}
+              placeholderTextColor={p.faint}
+              textAlign="right"
+              style={inputStyle}
+              testID="goal-title"
+            />
+            <AppText style={[LAPIS_TYPE.caption, { color: p.text2, textAlign: 'right', fontFamily: LAPIS_FONT.semibold }]}>چقدر لازم داری؟</AppText>
+            <AmountInput value={target} onChangeValue={setTarget} placeholder={dict.goals.target} placeholderTextColor={p.faint} inputStyle={inputStyle} />
+            <AppText style={[LAPIS_TYPE.caption, { color: p.text2, textAlign: 'right', fontFamily: LAPIS_FONT.semibold }]}>تا کی؟</AppText>
+            <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 }}>
+              {DEADLINES.map(d => (
+                <LChip key={d.label} label={d.label} selected={deadlineMonths === d.months} onPress={() => setDeadlineMonths(d.months)} />
+              ))}
+            </View>
+            {deadlineMonths != null ? (
+              <PressScale
+                onPress={() => setAutoOn(v => !v)}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: autoOn }}
+                accessibilityLabel="واریز خودکار"
+                style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 12, paddingTop: 12, borderTopWidth: 1, borderColor: p.line }}>
+                <View style={{ flex: 1 }}>
+                  <AppText style={[LAPIS_TYPE.label, { color: p.ink, textAlign: 'right', fontFamily: LAPIS_FONT.semibold }]}>واریز خودکار</AppText>
+                  <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'right' }]}>
+                    {autoOn ? 'از ماه بعد، هر ماه سهمش خودش کنار گذاشته می‌شه' : 'خودت هر وقت خواستی واریز کن'}
+                  </AppText>
+                </View>
+                <View pointerEvents="none">
+                  <LSwitch value={autoOn} onChange={setAutoOn} />
+                </View>
+              </PressScale>
+            ) : null}
+          </LCard>
+          <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+            <LButton label="بساز و شروع کن" onPress={add} style={{ flex: 1 }} testID="goal-save" />
             {goals.length > 0 ? <LButton label={dict.common.cancel} kind="ghost" onPress={() => onFormOpenChange(false)} /> : null}
           </View>
-        </LCard>
+        </View>
       ) : null}
+
+      <LCard nested>
+        <LRow
+          icon={Trophy}
+          tone="positive"
+          title="چالش‌های پس‌انداز"
+          subtitle={activeChallenges ? `${toPersianDigits(activeChallenges)} چالش در جریان` : '۳۰ روز بی‌خرج، ۵۲ هفته و چند تای دیگه'}
+          chevron
+          onPress={() => nav.navigate('Challenges')}
+          testID="plan-challenges"
+        />
+        <LRow
+          icon={Sparkles}
+          tone="brand"
+          title="مرور هفتگی"
+          subtitle="امتیاز، خرج، نشان‌ها و قدم بعدی"
+          chevron
+          divider
+          onPress={() => nav.navigate('Recap', { period: 'week' })}
+          testID="plan-recap"
+        />
+      </LCard>
 
       <LCard nested title="یه هدف تازه بساز">
         <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'right', marginHorizontal: 8, marginBottom: 4 }]}>

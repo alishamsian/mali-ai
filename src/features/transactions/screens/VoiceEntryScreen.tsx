@@ -1,24 +1,25 @@
 import React, { useEffect, useMemo } from 'react';
-import { Linking, Pressable, ScrollView, View } from 'react-native';
+import { Linking, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Mic, Square } from 'lucide-react-native';
+import LinearGradient from 'react-native-linear-gradient';
+import { Lock, Mic, Square } from 'lucide-react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppText } from '../../../components/ui/AppText';
-import { NightCanvas } from '../../../components/ui/NightCanvas';
-import { GlassPanel } from '../../../components/ui/GlassPanel';
 import { PressScale } from '../../../components/ui/PressScale';
-import { PrimaryButton } from '../../../components/ui/PrimaryButton';
-import { ScreenHeader } from '../../../components/ui/ScreenHeader';
+import { LButton, LCard, LHeader, LStatusScrim, useLapis } from '../../../components/lapis/Lapis';
+import { LAPIS_FONT, LAPIS_TYPE } from '../../../theme/lapis';
 import { VoiceWaveform } from '../../../components/voice/VoiceWaveform';
 import { useVoiceEntry } from '../../../hooks/useVoiceEntry';
 import { parseVoiceTransaction } from '../../../services/voice/voiceParser';
+import { categorize } from '../../../engine/category/engine';
+import { useFinanceStore } from '../../../store/finance/store';
 import { t } from '../../../i18n';
-import { useAppTheme } from '../../../theme/ThemeBridge';
-import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { formatTomanFromRial, tomanToRial, displayUnitLabel } from '../../../utils/currency/money';
 import type { RootStackParamList } from '../../../app/navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'VoiceEntry'>;
+
+const EXAMPLES = ['تاکسی ۸۰ تومن', 'حقوق گرفتم ۴۲ میلیون', 'ناهار ۴۵۰ هزار از کارت ملت'];
 
 /**
  * Say it, check it, save it: speech becomes a draft that opens the regular add screen
@@ -26,60 +27,19 @@ type Props = NativeStackScreenProps<RootStackParamList, 'VoiceEntry'>;
  */
 export function VoiceEntryScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
-  const { colors } = useAppTheme();
+  const { p } = useLapis();
   const dict = t().voiceEntry;
+  const categories = t().categories;
+  const userRules = useFinanceStore(s => s.snapshot.rules);
   const { state, transcript, start, stop } = useVoiceEntry();
-  const draft = useMemo(
-    () => (transcript ? parseVoiceTransaction(transcript) : null),
-    [transcript],
-  );
+  const draft = useMemo(() => (transcript ? parseVoiceTransaction(transcript) : null), [transcript]);
   const listening = state === 'listening';
+  const showResult = !!draft && !listening;
 
   // Start listening as soon as the screen opens: the user came here to speak.
   useEffect(() => {
     void start();
   }, [start]);
-
-  const styles = useThemedStyles((c, th) => ({
-    scroll: {
-      flexGrow: 1,
-      paddingHorizontal: th.spacing.lg,
-      paddingTop: insets.top + 8,
-      paddingBottom: insets.bottom + 24,
-    },
-    stage: { alignItems: 'center', gap: 16, marginTop: 24, marginBottom: 24 },
-    hint: {
-      fontSize: 20,
-      textAlign: 'center',
-      color: c.text,
-      fontFamily: th.typography.fontFamily.semibold,
-    },
-    sub: { fontSize: 13, textAlign: 'center', color: c.textMuted, lineHeight: 22 },
-    mic: {
-      width: 96,
-      height: 96,
-      borderRadius: 48,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    card: { padding: 18, gap: 10 },
-    kicker: { textAlign: 'right', color: c.textMuted, fontSize: 12 },
-    transcript: { textAlign: 'right', color: c.text, fontSize: 17, lineHeight: 28 },
-    row: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' },
-    value: { color: c.text, fontFamily: th.typography.fontFamily.semibold, fontSize: 15 },
-    chip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
-    warn: { textAlign: 'right', color: c.warning, fontSize: 12 },
-    spacer: { flex: 1, minHeight: 16 },
-    link: { padding: 14, alignItems: 'center' },
-    linkText: { color: c.textMuted, fontSize: 13 },
-    privacy: {
-      textAlign: 'center',
-      color: c.textMuted,
-      fontSize: 11,
-      lineHeight: 18,
-      marginTop: 8,
-    },
-  }));
 
   const statusText =
     state === 'denied'
@@ -89,8 +49,8 @@ export function VoiceEntryScreen({ navigation }: Props) {
       : state === 'error'
       ? dict.error
       : listening
-      ? dict.listening
-      : dict.example;
+      ? 'دارم گوش می‌دم… دکمه رو بزن تا تموم شه'
+      : 'دکمه رو بزن و بگو چی خریدی یا چی گرفتی';
 
   const proceed = () => {
     if (!draft) {
@@ -104,89 +64,108 @@ export function VoiceEntryScreen({ navigation }: Props) {
     });
   };
 
+  const category = draft
+    ? draft.direction === 'in'
+      ? 'income'
+      : categorize({ merchant: draft.merchant, description: draft.rawText, userRules })
+    : 'other';
+  const fields: { k: string; v: string; sure?: boolean }[] = draft
+    ? [
+        { k: 'نوع', v: draft.direction === 'in' ? dict.income : dict.expense, sure: true },
+        { k: 'دسته', v: categories[category], sure: category !== 'other' },
+        ...(draft.merchant ? [{ k: dict.for, v: draft.merchant }] : []),
+        { k: 'زمان', v: 'همین الان' },
+      ]
+    : [];
+
   return (
-    <NightCanvas>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <ScreenHeader title={dict.title} onBack={() => navigation.goBack()} />
-        <View style={styles.stage}>
-          <AppText style={styles.hint}>{listening ? dict.listening : dict.hint}</AppText>
-          <AppText style={styles.sub}>{statusText}</AppText>
-          <VoiceWaveform active={listening} />
-          <PressScale
-            accessibilityRole="button"
-            accessibilityLabel={listening ? dict.tapToStop : dict.tapToSpeak}
-            disabled={state === 'unavailable'}
-            onPress={() => (listening ? stop() : void start())}
-            style={[
-              styles.mic,
-              { backgroundColor: listening ? colors.highlight : colors.primary },
-            ]}>
-            {listening ? (
-              <Square size={28} color={colors.onHighlight} fill={colors.onHighlight} />
-            ) : (
-              <Mic size={36} color={colors.onPrimary} strokeWidth={1.8} />
-            )}
-          </PressScale>
-          <AppText style={styles.sub}>{listening ? dict.tapToStop : dict.tapToSpeak}</AppText>
-        </View>
+    <View style={{ flex: 1, backgroundColor: p.bg }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top, paddingBottom: insets.bottom + 20 }} keyboardShouldPersistTaps="handled">
+        <LHeader title="با صدا ثبت کن" onBack={() => navigation.goBack()} />
 
-        {draft ? (
-          <GlassPanel strong radius={26} style={styles.card}>
-            <AppText style={styles.kicker}>{dict.heard}</AppText>
-            <AppText style={styles.transcript}>«{draft.rawText}»</AppText>
-            <View style={styles.row}>
-              <AppText style={styles.kicker}>{dict.amount}</AppText>
-              <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
-                <View
-                  style={[
-                    styles.chip,
-                    {
-                      backgroundColor: draft.direction === 'in' ? colors.income : colors.highlight,
-                    },
-                  ]}>
-                  <AppText
-                    style={{
-                      fontSize: 12,
-                      color: draft.direction === 'in' ? colors.onPrimary : colors.onHighlight,
-                    }}>
-                    {draft.direction === 'in' ? dict.income : dict.expense}
-                  </AppText>
-                </View>
-                <AppText style={styles.value}>
-                  {draft.amountToman
-                    ? `${formatTomanFromRial(tomanToRial(draft.amountToman))} ${displayUnitLabel()}`
-                    : '—'}
-                </AppText>
-              </View>
+        {showResult && draft ? (
+          <View style={{ paddingHorizontal: 16 }}>
+            <View style={{ alignSelf: 'stretch', marginTop: 8, borderRadius: 14, borderBottomLeftRadius: 4, backgroundColor: p.lapis, paddingHorizontal: 14, paddingVertical: 12 }}>
+              <AppText style={[LAPIS_TYPE.body, { color: '#FFFFFF', textAlign: 'right' }]}>«{draft.rawText}»</AppText>
             </View>
-            {draft.merchant ? (
-              <View style={styles.row}>
-                <AppText style={styles.kicker}>{dict.for}</AppText>
-                <AppText style={styles.value} numberOfLines={1}>
-                  {draft.merchant}
-                </AppText>
+            <LCard style={{ marginTop: 12, gap: 4 }} testID="voice-result">
+              <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'right' }]}>این‌طوری فهمیدم</AppText>
+              {draft.amountToman ? (
+                <View style={{ flexDirection: 'row-reverse', alignItems: 'baseline', gap: 6 }}>
+                  <AppText style={[LAPIS_TYPE.display, { color: draft.direction === 'in' ? p.positive : p.expense }]}>
+                    {`${draft.direction === 'in' ? '+' : '−'}${formatTomanFromRial(tomanToRial(draft.amountToman))}`}
+                  </AppText>
+                  <AppText style={[LAPIS_TYPE.label, { color: p.muted }]}>{displayUnitLabel()}</AppText>
+                </View>
+              ) : (
+                <AppText style={[LAPIS_TYPE.label, { color: p.warn, textAlign: 'right', marginVertical: 6 }]}>{dict.noAmount}</AppText>
+              )}
+              <View style={{ marginTop: 8, borderRadius: 14, backgroundColor: p.tile, paddingHorizontal: 12, paddingVertical: 2 }}>
+                {fields.map((f, i) => (
+                  <View key={f.k} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, minHeight: 46, borderTopWidth: i ? 1 : 0, borderColor: p.line }}>
+                    <AppText style={[LAPIS_TYPE.caption, { width: 56, color: p.text2, textAlign: 'right' }]}>{f.k}</AppText>
+                    <AppText style={[LAPIS_TYPE.label, { flex: 1, color: p.ink, textAlign: 'right', fontFamily: LAPIS_FONT.semibold }]} numberOfLines={1}>
+                      {f.v}
+                    </AppText>
+                    {f.sure ? <AppText style={[LAPIS_TYPE.micro, { color: p.positive, fontFamily: LAPIS_FONT.semibold }]}>مطمئن</AppText> : null}
+                  </View>
+                ))}
               </View>
+              <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'right', marginTop: 8 }]}>
+                صفحهٔ بعد حساب و جزئیات رو چک می‌کنی، بعد ثبت می‌شه.
+              </AppText>
+            </LCard>
+            <View style={{ flexDirection: 'row-reverse', gap: 8, marginTop: 16 }}>
+              <LButton label={dict.continue} onPress={proceed} style={{ flex: 1 }} testID="voice-continue" />
+              <LButton label={dict.again} kind="soft" onPress={() => void start()} />
+            </View>
+          </View>
+        ) : (
+          <View style={{ alignItems: 'center', paddingHorizontal: 24 }}>
+            <AppText style={[LAPIS_TYPE.body, { color: state === 'denied' || state === 'error' || state === 'unavailable' ? p.warn : p.muted, textAlign: 'center', marginTop: 16 }]}>
+              {statusText}
+            </AppText>
+            <View style={{ width: 220, height: 220, marginTop: 24, alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ position: 'absolute', width: 220, height: 220, borderRadius: 110, backgroundColor: p.lapisSoft, opacity: listening ? 1 : 0.6 }} />
+              <View style={{ position: 'absolute', width: 164, height: 164, borderRadius: 82, backgroundColor: p.lapisSoft }} />
+              <PressScale
+                accessibilityRole="button"
+                accessibilityLabel={listening ? dict.tapToStop : dict.tapToSpeak}
+                disabled={state === 'unavailable'}
+                onPress={() => (listening ? stop() : void start())}
+                style={{ width: 108, height: 108, borderRadius: 54, overflow: 'hidden', elevation: 8, shadowColor: '#2631B0', shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 12 } }}>
+                <LinearGradient colors={['#4553E8', '#2631B0']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                  {listening ? <Square size={30} color="#FFFFFF" fill="#FFFFFF" /> : <Mic size={44} color="#FFFFFF" strokeWidth={1.8} />}
+                </LinearGradient>
+              </PressScale>
+            </View>
+            <View style={{ height: 48, justifyContent: 'center', marginTop: 12 }}>
+              <VoiceWaveform active={listening} />
+            </View>
+            {transcript ? (
+              <AppText style={[LAPIS_TYPE.heading, { color: p.ink, textAlign: 'center', marginTop: 8 }]}>{transcript}</AppText>
             ) : null}
-            {draft.amountToman ? null : <AppText style={styles.warn}>{dict.noAmount}</AppText>}
-          </GlassPanel>
-        ) : null}
+            {state === 'denied' ? (
+              <LButton label={dict.openSettings} kind="soft" size="md" style={{ marginTop: 16, alignSelf: 'stretch' }} onPress={() => void Linking.openSettings()} />
+            ) : null}
+            <AppText style={[LAPIS_TYPE.caption, { color: p.text2, fontFamily: LAPIS_FONT.semibold, marginTop: 28 }]}>مثلاً بگو</AppText>
+            <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 8 }}>
+              {EXAMPLES.map(e => (
+                <View key={e} style={{ height: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: p.surface, borderWidth: 1, borderColor: p.line, justifyContent: 'center' }}>
+                  <AppText style={[LAPIS_TYPE.caption, { color: p.ink }]}>{e}</AppText>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
 
-        <View style={styles.spacer} />
-        {state === 'denied' ? (
-          <Pressable onPress={() => void Linking.openSettings()} style={styles.link}>
-            <AppText style={[styles.linkText, { color: colors.text }]}>{dict.openSettings}</AppText>
-          </Pressable>
-        ) : null}
-        {draft && !listening ? (
-          <>
-            <PrimaryButton label={dict.continue} onPress={proceed} />
-            <Pressable onPress={() => void start()} style={styles.link} accessibilityRole="button">
-              <AppText style={styles.linkText}>{dict.again}</AppText>
-            </Pressable>
-          </>
-        ) : null}
-        <AppText style={styles.privacy}>{dict.privacy}</AppText>
+        <View style={{ flex: 1, minHeight: 20 }} />
+        <View style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 24 }}>
+          <Lock size={12} color={p.faint} />
+          <AppText style={[LAPIS_TYPE.micro, { color: p.faint, textAlign: 'center', flexShrink: 1 }]}>{dict.privacy}</AppText>
+        </View>
       </ScrollView>
-    </NightCanvas>
+      <LStatusScrim />
+    </View>
   );
 }

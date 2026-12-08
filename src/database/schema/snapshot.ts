@@ -14,6 +14,7 @@ import type {
 } from '../../types/finance';
 import type { NetWorthSnapshot } from '../../types/wealth';
 import type { Cheque, InstallmentPlan, PersonalDebt } from '../../types/obligations';
+import type { Challenge } from '../../types/challenges';
 
 export interface FinanceSnapshot {
   version: number;
@@ -34,6 +35,7 @@ export interface FinanceSnapshot {
   installmentPlans: InstallmentPlan[];
   cheques: Cheque[];
   debts: PersonalDebt[];
+  challenges: Challenge[];
   /** Keys of smart notifications already sent (device-only, capped). */
   alertLog?: string[];
 }
@@ -86,5 +88,6 @@ export function emptySnapshot(userId = 'local-user'): FinanceSnapshot {
     installmentPlans: [],
     cheques: [],
     debts: [],
+    challenges: [],
   };
 }

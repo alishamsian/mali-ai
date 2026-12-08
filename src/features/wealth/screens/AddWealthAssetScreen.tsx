@@ -3,9 +3,11 @@ import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { NightCanvas } from '../../../components/ui/NightCanvas';
+import { TrendingUp } from 'lucide-react-native';
+import { PressScale } from '../../../components/ui/PressScale';
+import { LButton, LCard, LHeader, LStatusScrim, useLapis } from '../../../components/lapis/Lapis';
+import { LAPIS_FONT, LAPIS_TYPE } from '../../../theme/lapis';
 import { AppText } from '../../../components/ui/AppText';
-import { PrimaryButton } from '../../../components/ui/PrimaryButton';
 import { BankPickerField } from '../../banks/components/BankPickerField';
 import { OptionPickerField } from '../../../components/ui/OptionPickerField';
 import { useAppTheme } from '../../../theme/ThemeBridge';
@@ -13,7 +15,6 @@ import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { interpolate, t } from '../../../i18n';
 import { formatTomanFromRial, tomanToRial, rialToToman } from '../../../utils/currency/money';
 import { AmountField } from '../../../components/ui/AmountInput';
-import { ScreenHeader } from '../../../components/ui/ScreenHeader';
 import {
   parseIntegerAmount,
   sanitizeAmountDigits,
@@ -115,40 +116,11 @@ export function AddWealthAssetScreen() {
   const insets = useSafeAreaInsets();
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'AddWealthAsset'>>();
-  const { mode } = useAppTheme();
-  const isLight = mode === 'light';
-  const chipBg = isLight ? 'rgba(8,13,16,0.04)' : 'rgba(255,255,255,0.04)';
+  const { p: lp } = useLapis();
   const styles = useThemedStyles((c, th) => ({
     moreToggle: { paddingVertical: 12, alignItems: 'center' },
     moreText: { color: c.textMuted, fontSize: 13 },
-    prompt: {
-      textAlign: 'right',
-      fontSize: 20,
-      fontFamily: th.typography.fontFamily.semibold,
-      color: c.text,
-      marginBottom: 16,
-    },
-    grid: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10 },
-    tile: {
-      width: '47%',
-      borderRadius: 16,
-      paddingVertical: 16,
-      paddingHorizontal: 12,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: chipBg,
-      alignItems: 'flex-end',
-      gap: 8,
-    },
-    tileDot: { width: 8, height: 8, borderRadius: 4 },
-    tileText: { color: c.text, fontSize: 14, textAlign: 'right' },
     form: { gap: 10 },
-    formClass: {
-      textAlign: 'right',
-      color: c.primary,
-      fontFamily: th.typography.fontFamily.semibold,
-      marginBottom: 4,
-    },
     banks: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 },
     bankChip: {
       flexDirection: 'row-reverse',
@@ -750,39 +722,69 @@ export function AddWealthAssetScreen() {
   };
 
   return (
-    <NightCanvas>
+    <View style={{ flex: 1, backgroundColor: lp.bg }}>
       <ScrollView
         contentContainerStyle={{
-          paddingTop: insets.top + 12,
+          paddingTop: insets.top,
           paddingBottom: insets.bottom + 40,
-          paddingHorizontal: 16,
         }}
         keyboardShouldPersistTaps="handled">
-        <ScreenHeader
-          title={editing ? dict.wealth.editAsset : dict.wealth.addAsset}
+        <LHeader
+          title={editing ? dict.wealth.editAsset : 'دارایی تازه'}
           onBack={() => (step === 'form' && !editing ? setStep('pick') : nav.goBack())}
         />
 
+        <View style={{ paddingHorizontal: 16 }}>
         {step === 'pick' ? (
           <>
-            <AppText style={styles.prompt}>{dict.wealth.whatToAdd}</AppText>
-            <View style={styles.grid}>
+            <AppText style={[LAPIS_TYPE.body, { color: lp.text2, textAlign: 'right', marginBottom: 12 }]}>{dict.wealth.whatToAdd}</AppText>
+            <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 }}>
               {ASSET_CLASS_ORDER.map(cls => (
-                <Pressable
+                <PressScale
                   key={cls}
                   onPress={() => pickClass(cls)}
-                  style={[styles.tile, { backgroundColor: ASSET_CLASS_META[cls].accentMuted }]}>
-                  <View
-                    style={[styles.tileDot, { backgroundColor: ASSET_CLASS_META[cls].accent }]}
-                  />
-                  <AppText style={styles.tileText}>{dict.wealth.classes[cls]}</AppText>
-                </Pressable>
+                  accessibilityRole="button"
+                  accessibilityLabel={dict.wealth.classes[cls]}
+                  style={{
+                    width: '31.6%',
+                    height: 88,
+                    borderRadius: 18,
+                    backgroundColor: lp.surface,
+                    borderWidth: 1,
+                    borderColor: lp.line,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                  }}>
+                  <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: ASSET_CLASS_META[cls].accentMuted, alignItems: 'center', justifyContent: 'center' }}>
+                    <AppText style={{ fontSize: 14, lineHeight: 22, color: ASSET_CLASS_META[cls].accent, fontFamily: LAPIS_FONT.bold }}>
+                      {dict.wealth.classes[cls].charAt(0)}
+                    </AppText>
+                  </View>
+                  <AppText style={[LAPIS_TYPE.caption, { color: lp.ink, fontFamily: LAPIS_FONT.semibold, textAlign: 'center' }]} numberOfLines={1}>
+                    {dict.wealth.classes[cls]}
+                  </AppText>
+                </PressScale>
               ))}
+            </View>
+            <View style={{ marginTop: 14, borderRadius: 18, backgroundColor: lp.lapisSoft, paddingHorizontal: 14, paddingVertical: 12, flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
+              <TrendingUp size={18} color={lp.lapisText} />
+              <AppText style={[LAPIS_TYPE.caption, { flex: 1, color: lp.lapisText, textAlign: 'right' }]}>
+                طلا، سکه، ارز و صندوق‌ها با قیمت روز حساب می‌شن و ارزش دارایی‌ت خودش به‌روز می‌شه.
+              </AppText>
             </View>
           </>
         ) : (
           <View style={styles.form}>
-            <AppText style={styles.formClass}>{dict.wealth.classes[assetClass]}</AppText>
+            <LCard style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 12, paddingVertical: 12 }}>
+              <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: ASSET_CLASS_META[assetClass].accentMuted, alignItems: 'center', justifyContent: 'center' }}>
+                <AppText style={{ fontSize: 16, lineHeight: 24, color: ASSET_CLASS_META[assetClass].accent, fontFamily: LAPIS_FONT.bold }}>
+                  {dict.wealth.classes[assetClass].charAt(0)}
+                </AppText>
+              </View>
+              <AppText style={[LAPIS_TYPE.cardTitle, { flex: 1, color: lp.ink, textAlign: 'right' }]}>{dict.wealth.classes[assetClass]}</AppText>
+              {!editing ? <LButton label="عوض کن" kind="ghost" size="sm" onPress={() => setStep('pick')} /> : null}
+            </LCard>
             {showMore ? (
               <Field label={dict.accounts.nameField} value={name} onChange={setName} />
             ) : null}
@@ -1193,10 +1195,12 @@ export function AddWealthAssetScreen() {
                 {showMore ? dict.wealth.lessDetails : dict.wealth.moreDetails}
               </AppText>
             </Pressable>
-            <PrimaryButton label={dict.common.save} onPress={() => void save()} />
+            <LButton label={editing ? dict.common.save : 'اضافه کن به دارایی'} onPress={() => void save()} testID="asset-save" />
           </View>
         )}
+        </View>
       </ScrollView>
-    </NightCanvas>
+      <LStatusScrim />
+    </View>
   );
 }

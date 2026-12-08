@@ -1,18 +1,14 @@
-import React, { useRef, useState } from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import React, { useState } from 'react';
+import { ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppText } from '../../../components/ui/AppText';
-import { NightCanvas } from '../../../components/ui/NightCanvas';
-import { GlassPanel } from '../../../components/ui/GlassPanel';
-import { PrimaryButton } from '../../../components/ui/PrimaryButton';
-import { SegmentedControl } from '../../../components/ui/SegmentedControl';
-import { FilterChip } from '../../../components/ui/FilterChip';
+import { PressScale } from '../../../components/ui/PressScale';
+import { LButton, LCard, LStatusScrim, useLapis } from '../../../components/lapis/Lapis';
+import { LAPIS_FONT, LAPIS_RADIUS, LAPIS_TYPE } from '../../../theme/lapis';
 import { t } from '../../../i18n';
 import { useFinanceStore } from '../../../store/finance/store';
-import { useAppTheme } from '../../../theme/ThemeBridge';
-import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import type { RootStackParamList } from '../../../app/navigation/types';
 import { startManually } from '../lib/startManually';
@@ -27,12 +23,11 @@ const DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
  */
 export function QuickSetupScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
-  const { colors } = useAppTheme();
+  const { p } = useLapis();
   const dict = t().onboarding;
   const settings = useFinanceStore(s => s.snapshot.settings);
   const [name, setName] = useState(useFinanceStore.getState().snapshot.profile.displayName ?? '');
   const [startDay, setStartDay] = useState(settings.financialMonthStartDay ?? 1);
-  const daysRef = useRef<ScrollView>(null);
   const [unit, setUnit] = useState<Unit>(settings.displayCurrency === 'IRR' ? 'IRR' : 'IRT');
 
   const save = () => {
@@ -43,135 +38,124 @@ export function QuickSetupScreen({ navigation }: Props) {
     store.updateSettings({ financialMonthStartDay: startDay, displayCurrency: unit });
   };
 
-  const styles = useThemedStyles((c, th) => ({
-    scroll: {
-      flexGrow: 1,
-      paddingTop: insets.top + 28,
-      paddingBottom: insets.bottom + 20,
-      paddingHorizontal: 24,
-      gap: 14,
-    },
-    kicker: { textAlign: 'right', color: c.textMuted, fontSize: 12 },
-    title: {
-      textAlign: 'right',
-      color: c.text,
-      fontSize: 26,
-      lineHeight: 40,
-      fontFamily: th.typography.fontFamily.bold,
-    },
-    body: {
-      textAlign: 'right',
-      color: c.textSecondary,
-      fontSize: 14,
-      lineHeight: 24,
-      marginBottom: 6,
-    },
-    card: { padding: 16, gap: 10 },
-    label: {
-      textAlign: 'right',
-      color: c.text,
-      fontSize: 14,
-      fontFamily: th.typography.fontFamily.semibold,
-    },
-    hint: { textAlign: 'right', color: c.textMuted, fontSize: 12, lineHeight: 20 },
-    input: {
-      minHeight: 48,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: c.glassBorder,
-      backgroundColor: c.glass,
-      color: c.text,
-      paddingHorizontal: 14,
-      fontFamily: th.typography.fontFamily.regular,
-      fontSize: 15,
-    },
-    days: { flexDirection: 'row-reverse', gap: 8, paddingVertical: 2 },
-    spacer: { flex: 1, minHeight: 12 },
-    secondary: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-    action: { fontFamily: th.typography.fontFamily.semibold, color: c.text, textAlign: 'center' },
-  }));
+  const field = {
+    minHeight: 52,
+    borderRadius: LAPIS_RADIUS.control,
+    borderWidth: 1,
+    borderColor: p.line2,
+    backgroundColor: p.surface,
+    color: p.ink,
+    paddingHorizontal: 16,
+    fontFamily: LAPIS_FONT.semibold,
+    fontSize: 16,
+  };
+  const label = (text: string) => (
+    <AppText style={[LAPIS_TYPE.label, { color: p.ink, fontFamily: LAPIS_FONT.semibold, textAlign: 'right', alignSelf: 'stretch' }]}>{text}</AppText>
+  );
 
   return (
-    <NightCanvas>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+    <View style={{ flex: 1, backgroundColor: p.bg }}>
+      <ScrollView
+        contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 28, paddingBottom: insets.bottom + 20, paddingHorizontal: 20, gap: 12 }}
+        keyboardShouldPersistTaps="handled">
         <Animated.View entering={FadeInDown.duration(360)}>
-          <AppText style={styles.kicker}>{dict.setupKicker}</AppText>
-          <AppText style={styles.title} accessibilityRole="header">
+          <AppText style={[LAPIS_TYPE.kicker, { color: p.lapisText, textAlign: 'right' }]}>{dict.setupKicker}</AppText>
+          <AppText style={{ color: p.ink, fontSize: 26, lineHeight: 40, fontFamily: LAPIS_FONT.bold, textAlign: 'right' }} accessibilityRole="header">
             {dict.setupTitle}
           </AppText>
-          <AppText style={styles.body}>{dict.setupBody}</AppText>
+          <AppText style={[LAPIS_TYPE.body, { color: p.text2, textAlign: 'right', marginBottom: 6 }]}>{dict.setupBody}</AppText>
         </Animated.View>
 
         <Animated.View entering={FadeInDown.delay(80).duration(360)}>
-          <GlassPanel radius={24} style={styles.card}>
-            <AppText style={styles.label}>{dict.nameLabel}</AppText>
+          <LCard style={{ gap: 10 }}>
+            {label(dict.nameLabel)}
             <TextInput
               value={name}
               onChangeText={setName}
               placeholder={dict.namePlaceholder}
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={p.faint}
               textAlign="right"
               returnKeyType="done"
               maxLength={40}
-              style={styles.input}
+              style={field}
             />
-          </GlassPanel>
+          </LCard>
         </Animated.View>
 
         <Animated.View entering={FadeInDown.delay(160).duration(360)}>
-          <GlassPanel radius={24} style={styles.card}>
-            <AppText style={styles.label}>{dict.monthStartLabel}</AppText>
-            <AppText style={styles.hint}>{dict.monthStartHint}</AppText>
-            <ScrollView
-              horizontal
-              ref={daysRef}
-              // Days run right to left; open on day 1, which sits at the far end.
-              onContentSizeChange={() => daysRef.current?.scrollToEnd({ animated: false })}
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.days}>
-              {DAYS.map(d => (
-                <FilterChip
-                  key={d}
-                  label={toPersianDigits(d)}
-                  active={d === startDay}
-                  onPress={() => setStartDay(d)}
-                />
-              ))}
-            </ScrollView>
-          </GlassPanel>
+          <LCard style={{ gap: 8 }}>
+            {label(dict.monthStartLabel)}
+            <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'right', alignSelf: 'stretch' }]}>{dict.monthStartHint}</AppText>
+            <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8, marginTop: 4 }}>
+              {DAYS.map(d => {
+                const on = d === startDay;
+                return (
+                  <PressScale
+                    key={d}
+                    onPress={() => setStartDay(d)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                    accessibilityLabel={`روز ${toPersianDigits(d)}`}
+                    style={{ width: '12.6%', height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? p.ink : p.tile }}>
+                    <AppText style={[LAPIS_TYPE.label, { color: on ? p.bg : p.ink, fontFamily: on ? LAPIS_FONT.bold : LAPIS_FONT.medium }]}>{toPersianDigits(d)}</AppText>
+                  </PressScale>
+                );
+              })}
+            </View>
+          </LCard>
         </Animated.View>
 
         <Animated.View entering={FadeInDown.delay(240).duration(360)}>
-          <GlassPanel radius={24} style={styles.card}>
-            <AppText style={styles.label}>{dict.unitLabel}</AppText>
-            <SegmentedControl
-              options={['IRT', 'IRR'] as Unit[]}
-              value={unit}
-              onChange={setUnit}
-              labelFor={u => (u === 'IRT' ? dict.unitToman : dict.unitRial)}
-            />
-          </GlassPanel>
+          <LCard style={{ gap: 10 }}>
+            {label(dict.unitLabel)}
+            <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+              {(['IRT', 'IRR'] as Unit[]).map(u => {
+                const on = unit === u;
+                return (
+                  <PressScale
+                    key={u}
+                    onPress={() => setUnit(u)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                    style={{ flex: 1, height: 52, borderRadius: LAPIS_RADIUS.control, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? p.lapisSoft : p.surface, borderWidth: on ? 2 : 1, borderColor: on ? p.lapis : p.line2 }}>
+                    <AppText style={[LAPIS_TYPE.label, { color: on ? p.lapisText : p.ink, fontFamily: LAPIS_FONT.semibold }]}>{u === 'IRT' ? dict.unitToman : dict.unitRial}</AppText>
+                  </PressScale>
+                );
+              })}
+            </View>
+          </LCard>
         </Animated.View>
 
-        <View style={styles.spacer} />
-        <PrimaryButton label={dict.start} onPress={() => {
-          save();
-          navigation.replace('SmsSetup');
-        }} />
-        <Pressable style={styles.secondary} accessibilityRole="button" onPress={() => {
-          save();
-          startManually(navigation);
-        }}>
-          <AppText style={styles.action}>{dict.startManually}</AppText>
-        </Pressable>
-        <Pressable style={styles.secondary} accessibilityRole="button" onPress={() => {
-          save();
-          useFinanceStore.getState().completeOnboarding();
-          navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
-        }}>
-          <AppText style={[styles.kicker, { textAlign: 'center' }]}>{dict.tryExample}</AppText>
-        </Pressable>
+        <View style={{ flex: 1, minHeight: 12 }} />
+        <LButton
+          label={dict.start}
+          onPress={() => {
+            save();
+            navigation.replace('SmsSetup');
+          }}
+        />
+        <LButton
+          label={dict.startManually}
+          kind="ghost"
+          size="md"
+          onPress={() => {
+            save();
+            startManually(navigation);
+          }}
+        />
+        <PressScale
+          style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+          accessibilityRole="button"
+          accessibilityLabel={dict.tryExample}
+          onPress={() => {
+            save();
+            useFinanceStore.getState().completeOnboarding();
+            navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
+          }}>
+          <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'center' }]}>{dict.tryExample}</AppText>
+        </PressScale>
       </ScrollView>
-    </NightCanvas>
+      <LStatusScrim />
+    </View>
   );
 }

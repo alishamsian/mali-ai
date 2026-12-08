@@ -152,10 +152,18 @@ export function backupSectionsValid(data: unknown): boolean {
       data.cheques,
       r =>
         oneOf(r.direction, ['issued', 'received']) &&
-        oneOf(r.status, ['pending', 'cleared', 'bounced', 'cancelled']) &&
+        oneOf(r.status, ['pending', 'cleared', 'bounced', 'cancelled', 'endorsed']) &&
         amount(r.amountRial) &&
         date(r.dueDate) &&
         strings(r, ['counterparty', 'createdAt', 'updatedAt']),
+    ) &&
+    rows(
+      data.challenges,
+      r =>
+        strings(r, ['templateId', 'startedAt', 'createdAt', 'updatedAt']) &&
+        oneOf(r.status, ['active', 'done', 'quit']) &&
+        object(r.marks) &&
+        Object.values(r.marks as Row).every(m => m === 'ok' || m === 'slip'),
     ) &&
     rows(
       data.debts,

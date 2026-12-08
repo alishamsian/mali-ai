@@ -32,6 +32,7 @@ export type BackupPayload = {
   installmentPlans?: FinanceSnapshot['installmentPlans'];
   cheques?: FinanceSnapshot['cheques'];
   debts?: FinanceSnapshot['debts'];
+  challenges?: FinanceSnapshot['challenges'];
 };
 
 export function buildSanitizedBackup(snapshot: FinanceSnapshot): BackupPayload {
@@ -60,6 +61,7 @@ export function buildSanitizedBackup(snapshot: FinanceSnapshot): BackupPayload {
     installmentPlans: snapshot.installmentPlans ?? [],
     cheques: snapshot.cheques ?? [],
     debts: snapshot.debts ?? [],
+    challenges: snapshot.challenges ?? [],
   };
 }
 
@@ -110,6 +112,7 @@ function decodePlainBackup(input: unknown): BackupResult {
         installmentPlans: parsed.installmentPlans,
         cheques: parsed.cheques,
         debts: parsed.debts,
+        challenges: parsed.challenges,
       },
     };
   }

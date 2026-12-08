@@ -10,7 +10,17 @@ import { COPY } from '../copy';
 const MAX_LENGTH = 200;
 
 /** Question field pinned above the keyboard; the send button lights up once there is text. */
-export function Composer({ onSend, busy, bottomInset }: { onSend: (text: string) => void; busy: boolean; bottomInset: number }) {
+export function Composer({
+  onSend,
+  busy,
+  bottomInset,
+  autoFocus,
+}: {
+  onSend: (text: string) => void;
+  busy: boolean;
+  bottomInset: number;
+  autoFocus?: boolean;
+}) {
   const { p, mode } = useLapis();
   const [text, setText] = useState('');
   const ready = text.trim().length > 0 && !busy;
@@ -46,6 +56,7 @@ export function Composer({ onSend, busy, bottomInset }: { onSend: (text: string)
         returnKeyType="send"
         submitBehavior="submit"
         multiline
+        autoFocus={autoFocus}
         maxLength={MAX_LENGTH}
         accessibilityLabel={COPY.placeholder}
         testID="assistant-input"

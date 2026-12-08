@@ -34,7 +34,8 @@ export interface InstallmentPlan {
   updatedAt: string;
 }
 
-export type ChequeStatus = 'pending' | 'cleared' | 'bounced' | 'cancelled';
+/** endorsed = a received cheque passed on to someone else (واگذار شد). */
+export type ChequeStatus = 'pending' | 'cleared' | 'bounced' | 'cancelled' | 'endorsed';
 
 export interface Cheque {
   id: string;

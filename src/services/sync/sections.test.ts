@@ -105,4 +105,18 @@ describe('pushSections', () => {
     const result = await pushSections(client, 'u1', emptySnapshot(), {});
     expect(result).toEqual({ hashes: {}, error: 'offline' });
   });
+
+  it('sends challenges on their own, so a server without that section does not block the rest', async () => {
+    const upsert = jest.fn(async (rows: { section: string }[]) =>
+      ({ error: rows.some(r => r.section === 'challenges') ? { message: 'violates check constraint' } : null }),
+    );
+    const client = { from: () => ({ upsert }) } as never;
+    const result = await pushSections(client, 'u1', emptySnapshot(), {});
+
+    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(upsert.mock.calls[1][0].map(r => r.section)).toEqual(['challenges']);
+    expect(result.error).toBeUndefined();
+    expect(result.hashes.goals).toBeDefined();
+    expect(result.hashes.challenges).toBeUndefined();
+  });
 });

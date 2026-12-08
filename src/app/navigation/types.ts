@@ -44,7 +44,7 @@ export type RootStackParamList = {
   SmsTest: undefined;
   Auth: undefined;
   Main: { screen?: keyof MainTabParamList } | undefined;
-  Transactions: undefined;
+  Transactions: { accountId?: string } | undefined;
   TransactionDetails: { id: string };
   AddTransaction: AddTransactionParams | undefined;
   VoiceEntry: undefined;
@@ -56,16 +56,18 @@ export type RootStackParamList = {
   Insights: undefined;
   Analytics: { section?: AnalyticsHubSection; calendarDayKey?: string } | undefined;
   Tools: undefined;
-  Recap: undefined;
+  Recap: { period?: 'week' | 'month' | 'year' } | undefined;
   Calendar: undefined;
   DailyLedger: undefined;
-  Assistant: undefined;
+  /** `question` is asked as soon as the screen opens; `focus` opens the keyboard. */
+  Assistant: { question?: string; focus?: boolean } | undefined;
   /** Account edit screen (stack) — not the Settings tab. */
   AccountProfile: undefined;
   Settings: undefined;
   SettingsFinancial: undefined;
   SettingsBanksSms: undefined;
-  SettingsAccounts: undefined;
+  SettingsAccounts: { accountId?: string } | undefined;
+  BalanceAdjust: { accountId: string };
   SettingsBudgets: undefined;
   SettingsReports: undefined;
   SettingsAssets: undefined;
@@ -86,7 +88,10 @@ export type RootStackParamList = {
   Recurring: undefined;
   Goals: undefined;
   Obligations: { tab?: 'dues' | 'plans' | 'cheques' | 'debts' | 'balance' } | undefined;
-  AddObligation: undefined;
+  AddObligation: { type?: 'loan' | 'chqOut' | 'chqIn' | 'lent' | 'borrow' | 'sub' } | undefined;
+  Cheques: undefined;
+  Analyzer: undefined;
+  Challenges: undefined;
   CinematicBalance: undefined;
   Privacy: undefined;
   Notifications: undefined;

@@ -1,4 +1,5 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
+import type { RouteProp } from '@react-navigation/native';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -47,11 +48,20 @@ function routeFor(answer: AssistantAnswer, navigation: Nav): FactRoute | null {
 }
 
 /** Ask about your money in plain Persian; every answer is computed on this phone. */
-export function AssistantScreen({ navigation }: { navigation: Nav }) {
+export function AssistantScreen({ navigation, route }: { navigation: Nav; route?: RouteProp<RootStackParamList, 'Assistant'> }) {
   const insets = useSafeAreaInsets();
   const name = useFinanceStore(s => s.snapshot.profile.displayName);
   const { messages, thinking, hidden, ask, reset } = useAssistantChat();
   const scroll = useRef<ScrollView>(null);
+  const asked = useRef(false);
+  const question = route?.params?.question;
+  // A question picked on Home is asked once, as if typed here.
+  useEffect(() => {
+    if (question && !asked.current) {
+      asked.current = true;
+      ask(question);
+    }
+  }, [question, ask]);
   const lastAssistantId = [...messages].reverse().find(m => m.role === 'assistant')?.id;
   const empty = messages.length === 0 && !thinking;
 
@@ -99,7 +109,7 @@ export function AssistantScreen({ navigation }: { navigation: Nav }) {
             </View>
           )}
         </ScrollView>
-        <Composer onSend={ask} busy={thinking} bottomInset={insets.bottom} />
+        <Composer onSend={ask} busy={thinking} bottomInset={insets.bottom} autoFocus={route?.params?.focus && !question} />
       </KeyboardAvoidingView>
       <LStatusScrim />
     </NightCanvas>

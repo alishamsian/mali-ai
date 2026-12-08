@@ -23,14 +23,6 @@ export function InsightsRedirect() {
   return <View />;
 }
 
-export function RecapRedirect() {
-  const navigation = useNavigation<Nav>();
-  useEffect(() => {
-    navigateRoot(navigation, 'Main', { screen: 'Analytics', params: { section: 'recap' } });
-  }, [navigation]);
-  return <View />;
-}
-
 export function CalendarRedirect() {
   const navigation = useNavigation<Nav>();
   useEffect(() => {
@@ -47,13 +39,6 @@ export function GoalsRedirect() {
   return <View />;
 }
 
-export function RecurringRedirect() {
-  const navigation = useNavigation<Nav>();
-  useEffect(() => {
-    navigateRoot(navigation, 'Main', { screen: 'Plan', params: { section: 'bills' } });
-  }, [navigation]);
-  return <View />;
-}
 
 export function NotificationsRedirect() {
   const navigation = useNavigation<Nav>();

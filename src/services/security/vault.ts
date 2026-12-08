@@ -80,7 +80,7 @@ export async function enrollVaultToken(): Promise<boolean> {
       accessible: keychain.ACCESSIBLE.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
       authenticationPrompt: {
         title: 'فعال‌سازی اثر انگشت',
-        subtitle: 'برای باز کردن قفل خزانه',
+        subtitle: 'برای باز کردن قفل پولت',
         cancel: 'انصراف',
       },
     } as const;
@@ -143,7 +143,7 @@ export async function promptVaultBiometric(): Promise<boolean> {
       service: SERVICE,
       authenticationPrompt: {
         title: 'ورود به پولت',
-        subtitle: 'قفل خزانه',
+        subtitle: 'قفل پولت',
         cancel: 'انصراف',
       },
     });

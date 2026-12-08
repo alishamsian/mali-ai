@@ -2,12 +2,10 @@ import React, { useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { TrendingDown } from 'lucide-react-native';
 import { AppText } from '../../../components/ui/AppText';
-import { GlassPanel } from '../../../components/ui/GlassPanel';
-import { FilterChip } from '../../../components/ui/FilterChip';
+import { LCard, LChip, useLapis } from '../../../components/lapis/Lapis';
+import { LAPIS_FONT, LAPIS_TYPE } from '../../../theme/lapis';
 import { t, interpolate } from '../../../i18n';
 import { useFinanceStore } from '../../../store/finance/store';
-import { useAppTheme } from '../../../theme/ThemeBridge';
-import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { formatTomanFromRial, displayUnitLabel } from '../../../utils/currency/money';
 import { toEnglishDigits, toPersianDigits } from '../../../utils/numbers/digits';
 import { liquidBalanceRial } from '../../../engine/obligations/dues';
@@ -19,7 +17,7 @@ const DEFAULT_RATE = 35;
 
 /** Vault: what today's cash will buy in a year at the assumed inflation rate. */
 export function InflationCard({ hidden }: { hidden: boolean }) {
-  const { colors } = useAppTheme();
+  const { p } = useLapis();
   const dict = t().inflation;
   const accounts = useFinanceStore(s => s.snapshot.accounts);
   const pct = useFinanceStore(s => s.snapshot.settings.annualInflationPct) ?? DEFAULT_RATE;
@@ -32,30 +30,6 @@ export function InflationCard({ hidden }: { hidden: boolean }) {
     }
     setEditing(false);
   };
-  const styles = useThemedStyles((c, th) => ({
-    panel: { padding: 16, gap: 10 },
-    head: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8 },
-    title: { textAlign: 'right', fontFamily: th.typography.fontFamily.semibold, color: c.text },
-    body: { textAlign: 'right', color: c.textMuted, fontSize: 12 },
-    value: {
-      textAlign: 'right',
-      fontSize: 22,
-      fontFamily: th.typography.fontFamily.bold,
-      color: c.text,
-    },
-    loss: { textAlign: 'right', color: c.warning, fontSize: 12 },
-    chips: { flexDirection: 'row-reverse', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-    customInput: {
-      minWidth: 64,
-      height: 36,
-      borderRadius: 18,
-      borderWidth: 1,
-      borderColor: c.glassBorder,
-      color: c.text,
-      paddingHorizontal: 10,
-    },
-  }));
-
   const liquid = liquidBalanceRial(accounts);
   if (liquid <= 0) {
     return null;
@@ -64,25 +38,29 @@ export function InflationCard({ hidden }: { hidden: boolean }) {
   const money = (rial: number) =>
     hidden ? '••••' : `${formatTomanFromRial(rial)} ${displayUnitLabel()}`;
   return (
-    <GlassPanel radius={28} style={styles.panel}>
-      <View style={styles.head}>
-        <TrendingDown size={18} color={colors.warning} />
-        <AppText style={styles.title}>{dict.title}</AppText>
+    <LCard style={{ marginHorizontal: 16, marginTop: 12, gap: 8 }}>
+      <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10 }}>
+        <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: p.warnSoft, alignItems: 'center', justifyContent: 'center' }}>
+          <TrendingDown size={17} color={p.warn} />
+        </View>
+        <AppText style={[LAPIS_TYPE.cardTitle, { flex: 1, color: p.ink, textAlign: 'right' }]}>{dict.title}</AppText>
       </View>
-      <AppText style={styles.body}>{interpolate(dict.body, { pct: toPersianDigits(pct) })}</AppText>
-      <AppText style={styles.value}>{money(after)}</AppText>
+      <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'right' }]}>{interpolate(dict.body, { pct: toPersianDigits(pct) })}</AppText>
+      <AppText style={[LAPIS_TYPE.display, { color: p.ink, textAlign: 'right' }]} numberOfLines={1} adjustsFontSizeToFit>
+        {money(after)}
+      </AppText>
       {hidden ? null : (
-        <AppText style={styles.loss}>
+        <AppText style={[LAPIS_TYPE.caption, { color: p.warn, textAlign: 'right' }]}>
           {interpolate(dict.loss, { amount: formatTomanFromRial(liquid - after) })}
         </AppText>
       )}
-      <View style={styles.chips}>
-        <AppText style={styles.body}>{dict.change}</AppText>
+      <View style={{ flexDirection: 'row-reverse', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+        <AppText style={[LAPIS_TYPE.caption, { color: p.muted }]}>{dict.change}</AppText>
         {RATES.map(rate => (
-          <FilterChip
+          <LChip
             key={rate}
             label={`${toPersianDigits(rate)}٪`}
-            active={rate === pct}
+            selected={rate === pct}
             onPress={() => useFinanceStore.getState().updateSettings({ annualInflationPct: rate })}
           />
         ))}
@@ -96,14 +74,14 @@ export function InflationCard({ hidden }: { hidden: boolean }) {
             onBlur={saveCustom}
             keyboardType="number-pad"
             placeholder="٪"
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={p.faint}
             textAlign="center"
-            style={styles.customInput}
+            style={{ minWidth: 64, height: 36, borderRadius: 18, borderWidth: 1, borderColor: p.lapis, color: p.ink, paddingHorizontal: 10, fontFamily: LAPIS_FONT.semibold }}
           />
         ) : (
-          <FilterChip
+          <LChip
             label={RATES.includes(pct) ? dict.other : `${toPersianDigits(pct)}٪`}
-            active={!RATES.includes(pct)}
+            selected={!RATES.includes(pct)}
             onPress={() => {
               setCustom('');
               setEditing(true);
@@ -111,6 +89,6 @@ export function InflationCard({ hidden }: { hidden: boolean }) {
           />
         )}
       </View>
-    </GlassPanel>
+    </LCard>
   );
 }

@@ -284,7 +284,7 @@ export function AccountsScreen() {
               accounts={[...groups.banks, ...groups.cash]}
               sub={acc => smsLabel(acc, resolveAssetClass(acc) === 'cash')}
               hidden={hidden}
-              onOpen={id => nav.navigate('AssetDetail', { id })}
+              onOpen={id => nav.navigate('SettingsAccounts', { accountId: id })}
             />
             <InvestmentsList
               accounts={groups.investments}

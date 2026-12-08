@@ -6,6 +6,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   Bell,
   Calculator,
+  FileText,
   ChartLine,
   ChevronLeft,
   CloudUpload,
@@ -23,8 +24,10 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Tag,
   Target,
+  Trophy,
   Wrench,
 } from 'lucide-react-native';
 import { NightCanvas } from '../../../components/ui/NightCanvas';
@@ -236,11 +239,30 @@ export function SettingsHomeScreen() {
                 onPress={() => go('SettingsPrices')}
               />
               <SettingsNavRow
+                icon={FileText}
+                tone="brand"
+                title="چک‌ها"
+                value={snapshot.cheques.length ? `${n(snapshot.cheques.length)} چک` : undefined}
+                onPress={() => navigateRoot(navigation, 'Cheques')}
+              />
+              <SettingsNavRow
                 icon={Calculator}
                 tone="brand"
-                title="چک‌ها و قسط‌ها"
-                value={snapshot.cheques.length ? `${n(snapshot.cheques.length)} چک` : undefined}
-                onPress={() => navigateRoot(navigation, 'Obligations', { tab: 'cheques' })}
+                title="ماشین‌حساب مالی"
+                subtitle="وام، قسطی، سپرده، ارزش واقعی"
+                onPress={() => navigateRoot(navigation, 'Analyzer')}
+              />
+              <SettingsNavRow
+                icon={Trophy}
+                tone="positive"
+                title="چالش‌ها"
+                onPress={() => navigateRoot(navigation, 'Challenges')}
+              />
+              <SettingsNavRow
+                icon={Sparkles}
+                tone="brand"
+                title="مرور هفتگی"
+                onPress={() => navigateRoot(navigation, 'Recap', { period: 'week' })}
               />
               <SettingsNavRow
                 icon={Target}

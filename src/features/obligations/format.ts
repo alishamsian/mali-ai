@@ -22,6 +22,8 @@ export function chequeStatusLabel(status: ChequeStatus): string {
       return dict.statusBounced;
     case 'cancelled':
       return dict.statusCancelled;
+    case 'endorsed':
+      return 'واگذار شد';
     default:
       return dict.statusPending;
   }

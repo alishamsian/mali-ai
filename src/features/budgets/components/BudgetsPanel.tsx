@@ -1,8 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { AppText } from '../../../components/ui/AppText';
-import { GlassPanel } from '../../../components/ui/GlassPanel';
-import { PrimaryButton } from '../../../components/ui/PrimaryButton';
 import { AmountInput } from '../../../components/ui/AmountInput';
 import { interpolate, t } from '../../../i18n';
 import { formatCompactToman, tomanToRial } from '../../../utils/currency/money';
@@ -21,7 +19,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../../app/navigation/types';
 import { buildDashboardModel } from '../../dashboard/lib/dashboardModel';
-import { jalaliDayKey, jalaliWeekdayShort } from '../../../utils/dates/jalali';
+import { jalaliDayKey, jalaliWeekdayShort, toJalaliMonthYear } from '../../../utils/dates/jalali';
 import { MoneyText } from '../../../components/ui/MoneyText';
 import { LAPIS_FONT, LAPIS_GRADIENT, LAPIS_ON_HERO, LAPIS_RADIUS, LAPIS_TYPE, lapisCategoryHue, lapisShadow } from '../../../theme/lapis';
 import { Check, ChevronLeft, Lightbulb, PiggyBank, Plus, Tag } from 'lucide-react-native';
@@ -29,14 +27,11 @@ import { LEmptyState } from '../../../components/lapis/LEmptyState';
 import { categoryIcons } from '../../../components/lists/TransactionRow';
 import { toPersianDigits } from '../../../utils/numbers/digits';
 import type { Budget, BudgetCategory, CategoryId } from '../../../types/finance';
-import { useAppTheme } from '../../../theme/ThemeBridge';
-import { useThemedStyles } from '../../../theme/useThemedStyles';
 
 type Pace = 'ok' | 'tight' | 'over';
 
 /** This month against the limits first; the limits form opens only when asked for. */
 export function BudgetsPanel({ onGoals }: { onGoals?: () => void } = {}) {
-  const { colors } = useAppTheme();
   const { p, mode } = useLapis();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [open, setOpen] = useState<CategoryId | null>(null);
@@ -152,98 +147,6 @@ export function BudgetsPanel({ onGoals }: { onGoals?: () => void } = {}) {
     setEditing(false);
   };
 
-  const styles = useThemedStyles((c, th) => ({
-    panel: { padding: 18, gap: 12, marginTop: 12 },
-    head: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' },
-    kicker: { textAlign: 'right', color: c.textMuted, fontSize: 12 },
-    link: { color: c.text, fontSize: 13, fontFamily: th.typography.fontFamily.semibold },
-    big: {
-      textAlign: 'right',
-      color: c.text,
-      fontSize: 26,
-      fontFamily: th.typography.fontFamily.bold,
-    },
-    sub: { textAlign: 'right', color: c.textSecondary, fontSize: 13 },
-    track: {
-      height: 8,
-      borderRadius: 4,
-      backgroundColor: c.glassBorder,
-      flexDirection: 'row-reverse',
-      overflow: 'hidden',
-    },
-    row: { gap: 6 },
-    rowHead: { flexDirection: 'row-reverse', justifyContent: 'space-between' },
-    name: { color: c.text, fontSize: 14 },
-    amount: { color: c.textMuted, fontSize: 12 },
-    limitRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10 },
-    cancel: { padding: 12, alignItems: 'center' },
-    editHead: { padding: 18, gap: 4 },
-    suggestAll: { alignSelf: 'flex-end', paddingVertical: 6 },
-    editRow: { padding: 6, paddingBottom: 12, gap: 4 },
-    hintChip: {
-      paddingHorizontal: 10,
-      minHeight: 32,
-      borderRadius: 999,
-      justifyContent: 'center',
-      backgroundColor: c.glassStrong,
-      borderWidth: 1,
-      borderColor: c.glassBorder,
-    },
-    hintText: { color: c.text, fontSize: 12 },
-    hero: { padding: 18, gap: 16, marginTop: 12 },
-    heroRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 18 },
-    heroText: { flex: 1, gap: 4 },
-    ringPct: {
-      fontSize: 22,
-      lineHeight: 30,
-      color: c.text,
-      fontFamily: th.typography.fontFamily.bold,
-    },
-    ringCaption: { fontSize: 11, color: c.textMuted },
-    left: {
-      textAlign: 'right',
-      fontSize: 26,
-      lineHeight: 38,
-      color: c.text,
-      fontFamily: th.typography.fontFamily.bold,
-    },
-    stats: { flexDirection: 'row-reverse', gap: 10 },
-    stat: { flex: 1, padding: 12, borderRadius: 16, gap: 2, backgroundColor: c.glass },
-    statValue: {
-      textAlign: 'right',
-      color: c.text,
-      fontSize: 14,
-      fontFamily: th.typography.fontFamily.semibold,
-    },
-    list: { padding: 6, marginTop: 12 },
-    cat: { flexDirection: 'row-reverse', alignItems: 'center', gap: 12, padding: 12 },
-    catIcon: {
-      width: 40,
-      height: 40,
-      borderRadius: 13,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.glassStrong,
-    },
-    catBody: { flex: 1, gap: 6 },
-    catHead: {
-      flexDirection: 'row-reverse',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-    },
-    catName: { color: c.text, fontSize: 14, fontFamily: th.typography.fontFamily.semibold },
-    editBtn: {
-      marginTop: 12,
-      minHeight: 46,
-      borderRadius: 16,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: c.glassBorder,
-    },
-  }));
-
-
   if (editing) {
     // Last month's spend, rounded up to a tidy figure, as a starting point for each limit.
     const suggest = (id: CategoryId) => {
@@ -255,14 +158,51 @@ export function BudgetsPanel({ onGoals }: { onGoals?: () => void } = {}) {
       0,
     );
     const hasSuggestions = BUDGET_SETUP_CATEGORIES.some(id => suggest(id));
+    const incomeRial = home.month.incomeRial;
+    const totalRial = draftTotal * 10;
+    const freeRial = incomeRial - totalRial;
+    const step = (id: CategoryId, deltaToman: number) =>
+      setDraft(d => ({ ...d, [id]: String(Math.max(0, (parseIntegerAmount(d[id] ?? '') ?? 0) + deltaToman)) }));
+    const barBase = Math.max(incomeRial, totalRial, 1);
     return (
-      <View style={{ gap: 10, marginTop: 12 }}>
-        <GlassPanel strong radius={24} style={styles.editHead}>
-          <AppText style={styles.kicker}>{dict.budgets.monthTotal}</AppText>
-          <AppText style={styles.left}>{formatCompactToman(draftTotal * 10)}</AppText>
-          {hasSuggestions ? (
-            <Pressable
-              accessibilityRole="button"
+      <View style={{ gap: 12, marginTop: 12 }}>
+        <LCard style={{ gap: 8 }}>
+          <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
+            <AppText style={[LAPIS_TYPE.label, { color: p.text2, fontFamily: LAPIS_FONT.semibold }]}>{`بودجهٔ ${toJalaliMonthYear(new Date().toISOString()).split(' ')[0]}`}</AppText>
+            {incomeRial > 0 ? (
+              <AppText style={[LAPIS_TYPE.caption, { color: freeRial >= 0 ? p.positive : p.warn, fontFamily: LAPIS_FONT.semibold }]}>
+                {`از ${formatCompactToman(incomeRial)} درآمد · ${formatCompactToman(Math.abs(freeRial))} ${freeRial >= 0 ? 'آزاد' : 'بیشتر از درآمد'}`}
+              </AppText>
+            ) : null}
+          </View>
+          <AppText style={[LAPIS_TYPE.display, { color: p.ink, textAlign: 'right' }]} numberOfLines={1} adjustsFontSizeToFit>
+            {formatCompactToman(totalRial)}
+          </AppText>
+          <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'right', marginTop: -6 }]}>{dict.budgets.monthTotal}</AppText>
+          <View style={{ height: 10, borderRadius: 5, overflow: 'hidden', flexDirection: 'row-reverse', backgroundColor: p.tile, gap: 2 }}>
+            {BUDGET_SETUP_CATEGORIES.map(id => {
+              const v = (parseIntegerAmount(draft[id] ?? '') ?? 0) * 10;
+              return v > 0 ? <View key={id} style={{ width: `${(v / barBase) * 100}%`, backgroundColor: lapisCategoryHue(id, mode).fg }} /> : null;
+            })}
+            {freeRial > 0 ? <View style={{ width: `${(freeRial / barBase) * 100}%`, backgroundColor: p.positiveSoft }} /> : null}
+          </View>
+          {incomeRial > 0 && freeRial > 0 ? (
+            <AppText style={[LAPIS_TYPE.caption, { color: p.muted, textAlign: 'right' }]}>
+              {`برای هدف‌ها ${formatCompactToman(freeRial)} — ${toPersianDigits(Math.round((freeRial / incomeRial) * 100))}٪ درآمد`}
+            </AppText>
+          ) : null}
+        </LCard>
+
+        {hasSuggestions ? (
+          <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, borderRadius: 16, backgroundColor: p.lapisSoft, padding: 14 }}>
+            <Lightbulb size={18} color={p.lapisText} />
+            <AppText style={[LAPIS_TYPE.caption, { flex: 1, color: p.lapisText, textAlign: 'right' }]}>
+              پیشنهاد هوشمند: هر دسته رو از خرج ماه قبلت، گرد شده، پر می‌کنم.
+            </AppText>
+            <LButton
+              label="پر کن"
+              kind="primary"
+              size="sm"
               onPress={() =>
                 setDraft(d => {
                   const next = { ...d };
@@ -272,57 +212,50 @@ export function BudgetsPanel({ onGoals }: { onGoals?: () => void } = {}) {
                   return next;
                 })
               }
-              style={styles.suggestAll}>
-              <AppText style={styles.link}>{dict.budgets.fillFromLastMonth}</AppText>
-            </Pressable>
-          ) : null}
-        </GlassPanel>
-        {BUDGET_SETUP_CATEGORIES.map(id => {
-          const Icon = categoryIcons[id];
-          const hint = suggest(id);
-          return (
-            <GlassPanel key={id} radius={20} style={styles.editRow}>
-              <View style={styles.cat}>
-                <View style={styles.catIcon}>
-                  {Icon ? <Icon size={20} color={colors.text} /> : null}
+            />
+          </View>
+        ) : null}
+
+        <LCard style={{ paddingVertical: 4 }}>
+          {BUDGET_SETUP_CATEGORIES.map((id, i) => {
+            const Icon = categoryIcons[id];
+            const hue = lapisCategoryHue(id, mode);
+            const prev = prevSpent[id] ?? 0;
+            const val = (parseIntegerAmount(draft[id] ?? '') ?? 0) * 10;
+            const tight = prev > 0 && val > 0 && val < prev * 0.9;
+            return (
+              <View key={id} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, minHeight: 68, borderTopWidth: i ? 1 : 0, borderColor: p.line }}>
+                <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: hue.bg, alignItems: 'center', justifyContent: 'center' }}>
+                  {Icon ? <Icon size={19} color={hue.fg} /> : null}
                 </View>
-                <View style={styles.catBody}>
-                  <AppText style={styles.catName}>{dict.categories[id]}</AppText>
-                  {prevSpent[id] ? (
-                    <AppText style={styles.amount}>
-                      {interpolate(dict.budgets.lastMonthSpent, {
-                        amount: formatCompactToman(prevSpent[id] ?? 0),
-                      })}
+                <View style={{ flex: 1 }}>
+                  <AppText style={[LAPIS_TYPE.label, { alignSelf: 'stretch', textAlign: 'right', color: p.ink, fontFamily: LAPIS_FONT.semibold }]}>{dict.categories[id]}</AppText>
+                  {prev ? (
+                    <AppText style={[LAPIS_TYPE.micro, { alignSelf: 'stretch', textAlign: 'right', color: tight ? p.warn : p.muted }]}>
+                      {tight ? `از خرج ماه قبلت (${formatCompactToman(prev)}) کمتره` : interpolate(dict.budgets.lastMonthSpent, { amount: formatCompactToman(prev) })}
                     </AppText>
                   ) : null}
                 </View>
-                {hint && draft[id] !== hint ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setDraft(s => ({ ...s, [id]: hint }))}
-                    style={styles.hintChip}>
-                    <AppText style={styles.hintText}>
-                      {formatCompactToman(Number(hint) * 10)}
-                    </AppText>
-                  </Pressable>
-                ) : null}
+                <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6 }}>
+                  <StepButton label="−" onPress={() => step(id, -BUDGET_STEP_TOMAN)} />
+                  <AmountInput
+                    value={draft[id] ?? ''}
+                    onChangeValue={v => setDraft(s => ({ ...s, [id]: sanitizeAmountDigits(v) }))}
+                    placeholder={dict.budgets.noLimit}
+                    showWords={false}
+                    textAlign="center"
+                    style={{ width: 110 }}
+                    inputStyle={{ fontSize: 14, paddingHorizontal: 4 }}
+                    accessibilityLabel={dict.categories[id]}
+                  />
+                  <StepButton label="+" onPress={() => step(id, BUDGET_STEP_TOMAN)} />
+                </View>
               </View>
-              <AmountInput
-                value={draft[id] ?? ''}
-                onChangeValue={v => setDraft(s => ({ ...s, [id]: sanitizeAmountDigits(v) }))}
-                placeholder={dict.budgets.noLimit}
-                showWords={Boolean(draft[id])}
-              />
-            </GlassPanel>
-          );
-        })}
-        <PrimaryButton label={dict.budgets.saveMonth} onPress={save} />
-        <Pressable
-          onPress={() => setEditing(false)}
-          style={styles.cancel}
-          accessibilityRole="button">
-          <AppText style={styles.amount}>{dict.common.cancel}</AppText>
-        </Pressable>
+            );
+          })}
+        </LCard>
+        <LButton label={dict.budgets.saveMonth} onPress={save} testID="budget-save" />
+        <LButton label={dict.common.cancel} kind="ghost" size="md" onPress={() => setEditing(false)} />
       </View>
     );
   }
@@ -623,4 +556,20 @@ export function BudgetsPanel({ onGoals }: { onGoals?: () => void } = {}) {
 function niceRial(rial: number): number {
   const step = rial < 100_000_000 ? 1_000_000 : 5_000_000;
   return Math.max(step, Math.round(rial / step) * step);
+}
+
+const BUDGET_STEP_TOMAN = 500_000;
+
+function StepButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const { p } = useLapis();
+  return (
+    <PressScale
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label === '+' ? 'بیشتر' : 'کمتر'}
+      hitSlop={6}
+      style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: p.tile, alignItems: 'center', justifyContent: 'center' }}>
+      <AppText style={[LAPIS_TYPE.heading, { color: p.ink, lineHeight: 26 }]}>{label}</AppText>
+    </PressScale>
+  );
 }

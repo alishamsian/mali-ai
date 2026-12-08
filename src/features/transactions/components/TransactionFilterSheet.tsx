@@ -1,15 +1,12 @@
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { AmountInput } from '../../../components/ui/AmountInput';
-import { sanitizeAmountDigits } from '../../../utils/numbers/digits';
+import { sanitizeAmountDigits, toPersianDigits } from '../../../utils/numbers/digits';
 import { BottomSheet } from '../../../components/ui/BottomSheet';
-import { PrimaryButton } from '../../../components/ui/PrimaryButton';
 import { AppText } from '../../../components/ui/AppText';
-import { OptionPickerField } from '../../../components/ui/OptionPickerField';
-import { AccountPickerField } from '../../accounts/components/AccountPickerField';
-import { CategoryPickerField } from './CategoryPickerField';
+import { LButton, LChip, useLapis } from '../../../components/lapis/Lapis';
+import { LAPIS_FONT, LAPIS_RADIUS, LAPIS_TYPE } from '../../../theme/lapis';
 import { t } from '../../../i18n';
-import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { EXPENSE_CATEGORIES } from '../../../constants/categories';
 import type { CategoryId, FinancialAccount } from '../../../types/finance';
 
@@ -67,25 +64,24 @@ export function TransactionFilterSheet({
   accounts: FinancialAccount[];
 }) {
   const dict = t();
-  const styles = useThemedStyles((c, th) => ({
-    amountRow: { flexDirection: 'row-reverse', gap: th.spacing.sm, marginTop: th.spacing.sm },
-    amountInput: {
-      flex: 1,
-      minHeight: 48,
-      borderRadius: th.radii.md,
-      borderWidth: 1,
-      borderColor: c.border,
-      color: c.text,
-      paddingHorizontal: 12,
-      fontFamily: th.typography.fontFamily.regular,
-      backgroundColor: c.surfaceSolid,
-    },
-    ghost: { marginTop: th.spacing.xs, alignItems: 'center' as const },
-    ghostText: { color: c.textMuted },
-  }));
-
+  const { p } = useLapis();
   const patch = (partial: Partial<TransactionFilterState>) => {
     onChange({ ...value, ...partial });
+  };
+  const active = countActiveFilters(value);
+  const label = (text: string) => (
+    <AppText style={[LAPIS_TYPE.caption, { color: p.text2, fontFamily: LAPIS_FONT.semibold, textAlign: 'right', marginTop: 14, marginBottom: 8 }]}>{text}</AppText>
+  );
+  const chipRow = { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 } as const;
+  const amountBox = {
+    minHeight: 48,
+    borderRadius: LAPIS_RADIUS.control,
+    borderWidth: 1,
+    borderColor: p.line2,
+    color: p.ink,
+    paddingHorizontal: 12,
+    fontFamily: LAPIS_FONT.regular,
+    backgroundColor: p.surface,
   };
 
   return (
@@ -94,52 +90,56 @@ export function TransactionFilterSheet({
       title={dict.transactions.filtersTitle}
       onClose={onClose}
       footer={
-        <>
-          <PrimaryButton label={dict.transactions.applyFilters} onPress={onClose} />
-          <Pressable onPress={() => onChange(DEFAULT_TX_FILTERS)} style={styles.ghost}>
-            <AppText variant="caption" style={styles.ghostText}>
-              {dict.transactions.resetFilters}
-            </AppText>
-          </Pressable>
-        </>
+        <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
+          <LButton label={dict.transactions.applyFilters} onPress={onClose} style={{ flex: 1.4 }} testID="filters-apply" />
+          <LButton
+            label={active ? `${dict.transactions.resetFilters} (${toPersianDigits(active)})` : dict.transactions.resetFilters}
+            kind="soft"
+            disabled={!active}
+            onPress={() => onChange(DEFAULT_TX_FILTERS)}
+            style={{ flex: 1 }}
+          />
+        </View>
       }>
-      <OptionPickerField
-        label={dict.transactions.period}
-        options={[...PERIODS]}
-        value={value.period}
-        onChange={p => patch({ period: p })}
-        labelOf={p => dict.transactions[p]}
-        title={dict.transactions.period}
-        searchable={false}
-      />
-      <AccountPickerField
-        label={dict.transactions.bank}
-        accounts={accounts}
-        selectedId={value.accountId}
-        onSelect={id => patch({ accountId: id })}
-        allowAll
-      />
-      <CategoryPickerField
-        label={dict.transactions.category}
-        categories={EXPENSE_CATEGORIES}
-        selectedId={value.categoryId}
-        onSelect={id => patch({ categoryId: id })}
-        allowAll
-      />
-      <View style={styles.amountRow}>
-        <AmountInput
-          value={value.maxToman}
-          onChangeValue={v => patch({ maxToman: sanitizeAmountDigits(v) })}
-          placeholder={dict.transactions.maxAmount}
-          style={{ flex: 1 }}
-          inputStyle={styles.amountInput}
-        />
+      {label(dict.transactions.period)}
+      <View style={chipRow}>
+        {PERIODS.map(period => (
+          <LChip key={period} label={dict.transactions[period]} selected={value.period === period} onPress={() => patch({ period })} />
+        ))}
+      </View>
+      {accounts.length ? (
+        <>
+          {label(dict.transactions.bank)}
+          <View style={chipRow}>
+            <LChip label="همه" selected={value.accountId === 'all'} onPress={() => patch({ accountId: 'all' })} />
+            {accounts.map(a => (
+              <LChip key={a.id} label={a.name} selected={value.accountId === a.id} onPress={() => patch({ accountId: a.id })} />
+            ))}
+          </View>
+        </>
+      ) : null}
+      {label(dict.transactions.category)}
+      <View style={chipRow}>
+        <LChip label="همه" selected={value.categoryId === 'all'} onPress={() => patch({ categoryId: 'all' })} />
+        {EXPENSE_CATEGORIES.map(id => (
+          <LChip key={id} label={dict.categories[id]} selected={value.categoryId === id} onPress={() => patch({ categoryId: id })} />
+        ))}
+      </View>
+      {label('مبلغ (تومان)')}
+      <View style={{ flexDirection: 'row-reverse', gap: 8 }}>
         <AmountInput
           value={value.minToman}
           onChangeValue={v => patch({ minToman: sanitizeAmountDigits(v) })}
           placeholder={dict.transactions.minAmount}
           style={{ flex: 1 }}
-          inputStyle={styles.amountInput}
+          inputStyle={amountBox}
+        />
+        <AmountInput
+          value={value.maxToman}
+          onChangeValue={v => patch({ maxToman: sanitizeAmountDigits(v) })}
+          placeholder={dict.transactions.maxAmount}
+          style={{ flex: 1 }}
+          inputStyle={amountBox}
         />
       </View>
     </BottomSheet>

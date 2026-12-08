@@ -399,7 +399,7 @@ export function ObligationsScreen() {
       ? colors.expense
       : status === 'cleared'
       ? colors.income
-      : status === 'cancelled'
+      : status === 'cancelled' || status === 'endorsed'
       ? colors.textMuted
       : colors.warning;
 

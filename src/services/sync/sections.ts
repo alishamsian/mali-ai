@@ -22,9 +22,13 @@ export const CLOUD_SECTIONS = [
   'installmentPlans',
   'cheques',
   'debts',
+  'challenges',
 ] as const;
 
 export type CloudSection = (typeof CLOUD_SECTIONS)[number];
+
+/** Sections newer than supabase/migrations/0006 — see 0007_user_documents_challenges.sql. */
+const LATE_SECTIONS = new Set<CloudSection>(['challenges']);
 export type CloudSections = Partial<Record<CloudSection, unknown>>;
 export type SectionHashes = Partial<Record<CloudSection, string>>;
 
@@ -77,6 +81,7 @@ export function cloudSectionPayloads(snapshot: FinanceSnapshot): Record<CloudSec
     installmentPlans: s.installmentPlans ?? [],
     cheques: s.cheques ?? [],
     debts: s.debts ?? [],
+    challenges: s.challenges ?? [],
   };
 }
 
@@ -99,24 +104,35 @@ export async function pushSections(
     return { hashes: known };
   }
   const now = new Date().toISOString();
-  try {
-    const { error } = await client.from('user_documents').upsert(
-      changed.map(section => ({
-        user_id: userId,
-        section,
-        payload: payloads[section],
-        updated_at: now,
-      })),
-    );
-    if (error) {
-      return { hashes: known, error: error.message };
-    }
-  } catch (err) {
-    return { hashes: known, error: err instanceof Error ? err.message : 'sections-failed' };
-  }
+  const row = (section: CloudSection) => ({ user_id: userId, section, payload: payloads[section], updated_at: now });
+  const core = changed.filter(section => !LATE_SECTIONS.has(section));
+  const late = changed.filter(section => LATE_SECTIONS.has(section));
   const hashes: SectionHashes = { ...known };
-  for (const section of changed) {
-    hashes[section] = sectionHash(payloads[section]);
+  if (core.length) {
+    try {
+      const { error } = await client.from('user_documents').upsert(core.map(row));
+      if (error) {
+        return { hashes: known, error: error.message };
+      }
+    } catch (err) {
+      return { hashes: known, error: err instanceof Error ? err.message : 'sections-failed' };
+    }
+    for (const section of core) {
+      hashes[section] = sectionHash(payloads[section]);
+    }
+  }
+  // Sections added after the first cloud release go one by one: until the server's section
+  // list is migrated they are refused, and that must not hold the others back. Left unhashed,
+  // they are simply retried on the next flush.
+  for (const section of late) {
+    try {
+      const { error } = await client.from('user_documents').upsert([row(section)]);
+      if (!error) {
+        hashes[section] = sectionHash(payloads[section]);
+      }
+    } catch {
+      // retried next time
+    }
   }
   return { hashes };
 }
@@ -190,6 +206,7 @@ export function mergeCloudSections(
     installmentPlans: mergeById(local.installmentPlans, cloud.installmentPlans),
     cheques: mergeById(local.cheques, cloud.cheques),
     debts: mergeById(local.debts, cloud.debts),
+    challenges: mergeById(local.challenges ?? [], cloud.challenges),
     netWorthHistory: mergeByDate(local.netWorthHistory, cloud.netWorthHistory),
   };
   if (options.freshDevice) {

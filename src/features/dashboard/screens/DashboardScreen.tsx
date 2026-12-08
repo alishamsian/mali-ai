@@ -223,24 +223,6 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
         paddingVertical: 7,
       },
       chipText: { color: '#FFFFFF', fontSize: 11.5 },
-      insight: {
-        ...row,
-        gap: 12,
-        marginHorizontal: 16,
-        marginBottom: 12,
-        borderRadius: LAPIS_RADIUS.card,
-        padding: 12,
-        backgroundColor: p.lapisSoft,
-      },
-      insightIcon: {
-        width: 36,
-        height: 36,
-        borderRadius: LAPIS_RADIUS.icon,
-        backgroundColor: p.surface,
-        alignItems: 'center',
-        justifyContent: 'center',
-      },
-      insightText: { flex: 1, color: p.lapis, fontSize: 12.5, lineHeight: 21, textAlign: 'right' },
       card: { ...card, marginHorizontal: 16, marginBottom: 12, padding: 16 },
       between: { ...row, justifyContent: 'space-between' },
       muted: { color: p.muted, fontSize: 12, textAlign: 'right' },
@@ -642,22 +624,10 @@ export function DashboardScreen({ navigation }: { navigation: Nav }) {
           smsCount={reviewCount}
         />
 
-        <AskCard onPress={() => navigation.navigate('Assistant')} />
+        <AskCard insight={hidden ? null : insight} onPress={() => navigation.navigate('Assistant', { focus: true })} />
 
         {showSetup ? (
           <LSetupChecklist title="چند قدم تا یه پولت کامل" steps={setupSteps} style={{ marginHorizontal: 16, marginBottom: 14 }} />
-        ) : null}
-
-        {insight && !hidden ? (
-          <PressScale
-            onPress={() => navigation.navigate('Analytics', { section: 'recap' })}
-            accessibilityRole="button"
-            style={styles.insight}>
-            <View style={styles.insightIcon}>
-              <Sparkles size={17} color={p.lapis} />
-            </View>
-            <AppText style={styles.insightText}>{insight}</AppText>
-          </PressScale>
         ) : null}
 
         {hasBudget ? (

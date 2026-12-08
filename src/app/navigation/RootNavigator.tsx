@@ -16,6 +16,13 @@ import { SmsOnboardingScreen } from '../../features/sms/screens/SmsOnboardingScr
 import { SmsSenderPickerScreen } from '../../features/sms/screens/SmsSenderPickerScreen';
 import { SmsSenderConfirmScreen } from '../../features/sms/screens/SmsSenderConfirmScreen';
 import { BankSendersManageScreen } from '../../features/sms/screens/BankSendersManageScreen';
+import { AccountsOverviewScreen } from '../../features/accounts/screens/AccountsOverviewScreen';
+import { BalanceAdjustScreen } from '../../features/accounts/screens/BalanceAdjustScreen';
+import { ChequesScreen } from '../../features/obligations/screens/ChequesScreen';
+import { AnalyzerScreen } from '../../features/insights/screens/AnalyzerScreen';
+import { ChallengesScreen } from '../../features/goals/screens/ChallengesScreen';
+import { RecapScreen } from '../../features/insights/screens/RecapScreen';
+import { RecurringScreen } from '../../features/insights/screens/RecurringScreen';
 import { SmsTestGateScreen } from './SmsTestGateScreen';
 import { SmsParserLabScreen } from '../../features/sms/screens/SmsParserLabScreen';
 import { ReviewInboxScreen } from '../../features/sms/screens/ReviewInboxScreen';
@@ -40,8 +47,6 @@ import {
   BudgetsRedirect,
   GoalsRedirect,
   InsightsRedirect,
-  RecapRedirect,
-  RecurringRedirect,
 } from './redirectScreens';
 import { DailyLedgerScreen } from '../../features/ledger/screens/DailyLedgerScreen';
 import { CinematicBalanceScreen } from '../../features/moments/screens/CinematicBalanceScreen';
@@ -54,7 +59,6 @@ import { AddWealthAssetScreen } from '../../features/wealth/screens/AddWealthAss
 import { SettingsHomeScreen } from '../../features/settings/screens/SettingsHomeScreen';
 import {
   SettingsAboutScreen,
-  SettingsAccountsScreen,
   SettingsAppearanceScreen,
   SettingsAssetsScreen,
   SettingsBackupScreen,
@@ -311,7 +315,11 @@ export function RootNavigator() {
           <Stack.Screen name="AddObligation" component={AddObligationScreen} />
           <Stack.Screen name="Insights" component={InsightsRedirect} />
           <Stack.Screen name="Analytics" component={AnalyticsRedirect} />
-          <Stack.Screen name="Recap" component={RecapRedirect} />
+          <Stack.Screen
+            name="Recap"
+            component={RecapScreen}
+            options={{ animation: stackAnimation === 'none' ? 'none' : 'fade' }}
+          />
           <Stack.Screen name="Calendar" component={CalendarRedirect} />
           <Stack.Screen name="DailyLedger" component={DailyLedgerScreen} />
           <Stack.Screen name="Assistant" component={AssistantScreen} />
@@ -319,7 +327,8 @@ export function RootNavigator() {
           <Stack.Screen name="Settings" component={SettingsHomeScreen} />
           <Stack.Screen name="SettingsFinancial" component={SettingsFinancialScreen} />
           <Stack.Screen name="SettingsBanksSms" component={SettingsBanksSmsScreen} />
-          <Stack.Screen name="SettingsAccounts" component={SettingsAccountsScreen} />
+          <Stack.Screen name="SettingsAccounts" component={AccountsOverviewScreen} />
+          <Stack.Screen name="BalanceAdjust" component={BalanceAdjustScreen} />
           <Stack.Screen name="SettingsBudgets" component={SettingsBudgetsScreen} />
           <Stack.Screen name="SettingsReports" component={SettingsReportsScreen} />
           <Stack.Screen name="SettingsAssets" component={SettingsAssetsScreen} />
@@ -338,7 +347,10 @@ export function RootNavigator() {
           <Stack.Screen name="ReviewInbox" component={ReviewInboxScreen} />
           <Stack.Screen name="Notifications" component={NotificationsScreen} />
           <Stack.Screen name="Goals" component={GoalsRedirect} />
-          <Stack.Screen name="Recurring" component={RecurringRedirect} />
+          <Stack.Screen name="Recurring" component={RecurringScreen} />
+          <Stack.Screen name="Cheques" component={ChequesScreen} />
+          <Stack.Screen name="Analyzer" component={AnalyzerScreen} />
+          <Stack.Screen name="Challenges" component={ChallengesScreen} />
           <Stack.Screen
             name="CinematicBalance"
             component={CinematicBalanceScreen}

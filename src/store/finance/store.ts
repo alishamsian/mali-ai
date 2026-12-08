@@ -74,6 +74,8 @@ import {
 } from '../../features/sms/senders/verified';
 import type { SenderVerificationMethod } from '../../types/finance';
 import type { Cheque, ChequeStatus, InstallmentPlan, PersonalDebt } from '../../types/obligations';
+import type { Challenge, ChallengeMark, ChallengeTemplateId } from '../../types/challenges';
+import { challengeOutcome, challengeProgress, expiredChallenges } from '../../engine/challenges/challenges';
 import { flushSyncQueue } from '../../services/sync/flush';
 import { mergeCloudSections, pushSections, type SectionHashes } from '../../services/sync/sections';
 import { getSupabase } from '../../services/supabase/client';
@@ -449,6 +451,12 @@ interface FinanceState {
   upsertCheque: (cheque: Cheque) => void;
   setChequeStatus: (id: string, status: ChequeStatus, transactionId?: string) => void;
   deleteCheque: (id: string) => void;
+  startChallenge: (templateId: ChallengeTemplateId) => string;
+  /** Marks one check-in slot; null clears it. Finishing the last slot closes the challenge. */
+  markChallenge: (id: string, slotKey: string, mark: ChallengeMark | null) => void;
+  endChallenge: (id: string, status: 'done' | 'quit') => void;
+  /** Closes challenges whose time is up, so they don't stay «active» forever. */
+  settleChallenges: () => void;
   upsertDebt: (debt: PersonalDebt) => void;
   settleDebt: (id: string, amountRial: number, transactionId?: string) => void;
   /**
@@ -563,6 +571,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
             installmentPlans: cleaned.installmentPlans ?? [],
             cheques: cleaned.cheques ?? [],
             debts: cleaned.debts ?? [],
+            challenges: cleaned.challenges ?? [],
             recurring: cleaned.recurring ?? [],
             // Older builds kept every synced item and every edit; shrink that on load.
             syncQueue: compactSyncQueue(cleaned.syncQueue ?? []),
@@ -1173,6 +1182,59 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
               transactionId: transactionId ?? c.transactionId,
             }
           : c,
+      ),
+    });
+  },
+  startChallenge: templateId => {
+    const snapshot = liveSnapshot(get);
+    const at = new Date().toISOString();
+    const id = `chal_${Date.now()}`;
+    const challenge: Challenge = { id, templateId, startedAt: at, status: 'active', marks: {}, createdAt: at, updatedAt: at };
+    persistSet(set, { ...snapshot, challenges: [...(snapshot.challenges ?? []), challenge] });
+    return id;
+  },
+  markChallenge: (id, slotKey, mark) => {
+    const snapshot = liveSnapshot(get);
+    const at = new Date().toISOString();
+    persistSet(set, {
+      ...snapshot,
+      challenges: (snapshot.challenges ?? []).map(c => {
+        if (c.id !== id) {
+          return c;
+        }
+        const marks = { ...c.marks };
+        if (mark) {
+          marks[slotKey] = mark;
+        } else {
+          delete marks[slotKey];
+        }
+        const next = { ...c, marks, updatedAt: at };
+        const progress = challengeProgress(next, new Date());
+        const lastKey = progress.slots[progress.slots.length - 1]?.key;
+        return c.status === 'active' && lastKey && marks[lastKey] ? { ...next, status: challengeOutcome(next, new Date()), endedAt: at } : next;
+      }),
+    });
+  },
+  endChallenge: (id, status) => {
+    const snapshot = liveSnapshot(get);
+    const at = new Date().toISOString();
+    persistSet(set, {
+      ...snapshot,
+      challenges: (snapshot.challenges ?? []).map(c => (c.id === id ? { ...c, status, endedAt: at, updatedAt: at } : c)),
+    });
+  },
+  settleChallenges: () => {
+    const snapshot = liveSnapshot(get);
+    const now = new Date();
+    const expired = new Set(expiredChallenges(snapshot.challenges ?? [], now).map(c => c.id));
+    if (!expired.size) {
+      return;
+    }
+    const at = now.toISOString();
+    persistSet(set, {
+      ...snapshot,
+      challenges: (snapshot.challenges ?? []).map(c =>
+        expired.has(c.id) ? { ...c, status: challengeOutcome(c, now), endedAt: at, updatedAt: at } : c,
       ),
     });
   },
@@ -1819,6 +1881,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
           : current.installmentPlans ?? [],
         cheques: Array.isArray(parsed.cheques) ? parsed.cheques : current.cheques ?? [],
         debts: Array.isArray(parsed.debts) ? parsed.debts : current.debts ?? [],
+        challenges: Array.isArray(parsed.challenges) ? parsed.challenges : current.challenges ?? [],
         rules: Array.isArray(parsed.rules) ? parsed.rules : current.rules,
         transfers: Array.isArray(parsed.transfers) ? parsed.transfers : current.transfers,
         unknownSms: current.unknownSms,

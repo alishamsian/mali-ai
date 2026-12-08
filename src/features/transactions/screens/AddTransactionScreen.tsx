@@ -20,6 +20,8 @@ import { Badge } from '../../../components/ui/Badge';
 import { useAppTheme } from '../../../theme/ThemeBridge';
 import { theme } from '../../../theme';
 import { AmountKeypad } from '../components/AmountKeypad';
+import { AmountInput } from '../../../components/ui/AmountInput';
+import { LSwitch } from '../../../components/lapis/Lapis';
 import { interpolate, t } from '../../../i18n';
 import { findSmsDuplicateOf, useFinanceStore } from '../../../store/finance/store';
 import { formatTomanFromRial, formatTomanLabel, tomanToRial } from '../../../utils/currency/money';
@@ -50,6 +52,8 @@ type Mode = 'expense' | 'income' | 'transfer' | 'receipt';
 
 /** Keypad (4 rows) + save button + paddings; the scroll area keeps clear of it. */
 const FOOTER_HEIGHT = 330;
+/** A typical Shetab card-to-card fee; the user can change it per transfer. */
+const DEFAULT_TRANSFER_FEE_TOMAN = 12_000;
 /** Shown as one-tap chips; the full list stays in «جزئیات بیشتر». */
 const QUICK_CATEGORIES: CategoryId[] = ['food', 'shopping', 'transport', 'bills'];
 
@@ -112,6 +116,9 @@ export function AddTransactionScreen({
   const [incomeSource, setIncomeSource] = useState<IncomeSourceId>('salary');
   const [showDetails, setShowDetails] = useState(isReceipt);
   const [savedId, setSavedId] = useState<string | null>(null);
+  const [feeOn, setFeeOn] = useState(false);
+  const [feeDigits, setFeeDigits] = useState(String(DEFAULT_TRANSFER_FEE_TOMAN));
+  const feeId = useRef<string | null>(null);
   const submitted = useRef(false);
 
   // Sample accounts must never own a real transaction.
@@ -228,6 +235,39 @@ export function AddTransactionScreen({
     }
   }, [accountId, editingId, mode, toAccountId, usableAccounts]);
 
+  /** The bank's card-to-card fee is a real expense on the source account, not part of the transfer. */
+  const recordTransferFee = (sourceAccountId: string, transactionDate: string): string | null => {
+    const feeRial = feeOn ? tomanToRial(parseIntegerAmount(feeDigits) ?? 0) : 0;
+    if (feeRial <= 0) {
+      return null;
+    }
+    const at = new Date().toISOString();
+    const id = `fee_${Date.now()}_${sourceAccountId}`;
+    const ok = useFinanceStore.getState().addTransaction(
+      {
+        id,
+        userId: snapshot.profile.id,
+        accountId: sourceAccountId,
+        type: 'fee',
+        direction: 'out',
+        categoryId: 'fee',
+        amountRial: feeRial,
+        currency: 'IRR',
+        merchant: 'کارمزد کارت به کارت',
+        transactionDate,
+        source: 'manual',
+        fingerprint: id,
+        confidence: 1,
+        isConfirmed: true,
+        needsReview: false,
+        createdAt: at,
+        updatedAt: at,
+      },
+      { allowDuplicate: true },
+    );
+    return ok ? id : null;
+  };
+
   const clearError = () => {
     if (formError) {
       setFormError(null);
@@ -263,6 +303,10 @@ export function AddTransactionScreen({
         useFinanceStore.getState().snapshot.transactions.some(tx => tx.id === savedId)) {
         appAlert(dict.swipe.undoFailed);
         return;
+      }
+      if (feeId.current) {
+        remove(feeId.current);
+        feeId.current = null;
       }
       submitted.current = false;
       setSavedId(null);
@@ -314,6 +358,7 @@ export function AddTransactionScreen({
         try {
           const result = saveTransfer(draft, editingId);
           if (result.ok) {
+            feeId.current = editingId ? null : recordTransferFee(draft.sourceAccountId, draft.transactionDate);
             finishSave(result.transactionId);
             return;
           }
@@ -657,6 +702,25 @@ export function AddTransactionScreen({
                   }}
                   excludeId={accountId}
                 />
+              ) : null}
+              {mode === 'transfer' && !editingId ? (
+                <View style={{ gap: 8 }}>
+                  <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 12 }}>
+                    <View style={{ flex: 1 }}>
+                      <AppText style={[styles.fieldLabel, { color: colors.text, alignSelf: 'stretch', textAlign: 'right' }]}>کارمزد کارت به کارت</AppText>
+                      <AppText style={{ color: colors.textMuted, fontSize: 12, lineHeight: 19, alignSelf: 'stretch', textAlign: 'right' }}>
+                        {feeOn ? 'جزو خرج «کارمزد بانکی» ثبت می‌شه' : 'بدون کارمزد (پایا، داخلی یا نقد)'}
+                      </AppText>
+                    </View>
+                    <LSwitch value={feeOn} onChange={setFeeOn} />
+                  </View>
+                  {feeOn ? (
+                    <AmountInput value={feeDigits} onChangeValue={setFeeDigits} showWords={false} accessibilityLabel="مبلغ کارمزد" />
+                  ) : null}
+                  <AppText style={{ color: colors.textMuted, fontSize: 12, lineHeight: 19, textAlign: 'right' }}>
+                    انتقال جزو خرج و درآمد حساب نمی‌شه — فقط پول از یه جیب به جیب دیگه می‌ره.
+                  </AppText>
+                </View>
               ) : null}
               {mode === 'expense' ? (
                 <View style={styles.gap8}>

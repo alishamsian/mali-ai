@@ -6,6 +6,7 @@ import { useReportingDate } from '../../../hooks/useReportingDate';
 import { financialMonthStart } from '../../../engine/insights/monthPeriod';
 import { MonthSummary } from '../components/MonthSummary';
 import { MonthReport } from '../components/MonthReport';
+import { RecapStoryBanner } from '../components/RecapStoryBanner';
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { Screen } from '../../../components/ui/Screen';
 import { AppText } from '../../../components/ui/AppText';
@@ -164,6 +165,7 @@ export function AnalyticsHubScreen({ navigation: _navigation }: { navigation: Na
         </View>
         {section === 'recap' ? (
           <ScrollView refreshControl={refreshControl} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 120 }}>
+            <RecapStoryBanner onOpen={period => _navigation.navigate('Recap', { period })} />
             <MonthReport snapshot={snapshot} asOf={asOf} hidden={snapshot.settings.hideBalances} />
           </ScrollView>
         ) : null}

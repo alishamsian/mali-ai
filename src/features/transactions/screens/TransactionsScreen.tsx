@@ -1,4 +1,5 @@
 import { SwipeTxRow } from '../../../components/lists/SwipeTxRow';
+import { useRoute } from '@react-navigation/native';
 import React, { useCallback, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, TextInput, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -70,7 +71,10 @@ export function TransactionsScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('all');
-  const [advFilters, setAdvFilters] = useState<TransactionFilterState>(DEFAULT_TX_FILTERS);
+  const routeAccountId = (useRoute().params as { accountId?: string } | undefined)?.accountId;
+  const [advFilters, setAdvFilters] = useState<TransactionFilterState>(() =>
+    routeAccountId ? { ...DEFAULT_TX_FILTERS, accountId: routeAccountId } : DEFAULT_TX_FILTERS,
+  );
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const dict = t();
   const { p } = useLapis();
